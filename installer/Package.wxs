@@ -1,0 +1,42 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- UpgradeCode must never change: it is how new versions find and replace old ones. -->
+  <Package Name="Voyager Editor"
+           Manufacturer="Raised Bar"
+           Version="$(ProductVersion)"
+           UpgradeCode="0265E94F-BE02-42DF-9DDE-488BEC6CCC1F"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Voyager Editor">
+        <Component Id="MainExecutable">
+          <File Id="VoyagerEditorExe" Source="$(AppBinDir)\VoyagerEditor.exe" KeyPath="yes">
+            <Shortcut Id="StartMenuShortcut"
+                      Directory="ProgramMenuFolder"
+                      Name="Voyager Editor"
+                      Description="Editor and librarian for the Moog Minimoog Voyager"
+                      WorkingDirectory="INSTALLFOLDER" />
+          </File>
+        </Component>
+        <!-- The MIT licence asks for the notice to accompany every copy. -->
+        <Component Id="LicenseFile">
+          <File Id="LicenseTxt" Source="$(RepoRoot)\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+        </Component>
+        <!-- wxWidgets, RtMidi and their dependencies (copied by vcpkg) plus the
+             app-local Visual C++ runtime (CopyCppRuntimeToOutputDir). The C++ AMP, OpenMP
+             and C++/CX runtimes are copied too but are not used, so they are left out. -->
+        <Files Include="$(AppBinDir)\*.dll">
+          <Exclude Files="$(AppBinDir)\vcamp140.dll" />
+          <Exclude Files="$(AppBinDir)\vcomp140.dll" />
+          <Exclude Files="$(AppBinDir)\vccorlib140.dll" />
+        </Files>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Welcome -> Licence -> Destination folder -> Ready -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+  </Package>
+</Wix>

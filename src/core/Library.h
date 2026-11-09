@@ -1,0 +1,76 @@
+// Librarian model: 7 banks (A-G) x 128 presets, the Voyager's memory layout.
+//
+// Files are standard .syx files made of Single Preset Dump messages (F0 04 01 dd 03 nn ... F7).
+// Those carry the preset number but not the bank: the Voyager always writes into its current
+// bank. So a library file starts each bank with a small marker message of this editor
+// (F0 7D 'V' 'Y' 'B' bank F7, non-commercial ID, ignored by the Voyager). Files from other
+// tools have no markers; their presets go into the bank chosen when opening them.
+#pragma once
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include "Preset.h"
+#include "SysEx.h"
+
+namespace vy {
+
+struct Slot {
+    bool hasData = false;   // full preset data available
+    Preset preset;
+    std::string name;
+    bool modified = false;  // changed locally since last sync with the synth / file
+};
+
+struct SyxLoadResult {
+    int presets = 0;          // single-preset dumps placed in slots (from bank dumps too)
+    int bankDumps = 0;        // all-presets dumps decoded
+    int undecodedBanks = 0;   // all-presets dumps whose layout was not recognised
+    int panels = 0;           // panel dumps found
+    int ignored = 0;          // other messages
+    std::vector<Preset> panelPresets;
+    std::string bankInfo;     // from the last bank dump
+};
+
+class Library {
+public:
+    Library() = default;
+
+    static int slotIndex(int bank, int program) { return bank * kPresetsPerBank + program; }
+    static int bankOf(int index) { return index / kPresetsPerBank; }
+    static int programOf(int index) { return index % kPresetsPerBank; }
+    static char bankLetter(int bank) { return static_cast<char>('A' + bank); }
+    // "A001" - "G128", as the Voyager shows preset locations.
+    static std::string slotLabel(int index);
+
+    Slot& slot(int index) { return slots_.at(static_cast<size_t>(index)); }
+    const Slot& slot(int index) const { return slots_.at(static_cast<size_t>(index)); }
+
+    void setPreset(int index, const Preset& p, bool modified);
+    void setName(int index, const std::string& name);
+    void clear(int index);
+    void clearAll();
+    int filledCount() const;
+    int filledCount(int bank) const;
+
+    // Parse .syx data. Presets go to the bank of the last marker, or 'defaultBank' before any
+    // marker. All-presets dumps fill that whole bank.
+    SyxLoadResult loadSyx(const Bytes& data, int defaultBank);
+    // Every bank that has data: a marker, then one single-preset dump per filled slot.
+    Bytes saveSyx(uint8_t deviceId) const;
+    // One bank without a marker, for sending with other SysEx tools (the Voyager stores
+    // the presets in its current bank).
+    Bytes exportBank(uint8_t deviceId, int bank) const;
+
+    bool loadFile(const std::string& path, int defaultBank, SyxLoadResult& result, std::string& error);
+    bool saveFile(const std::string& path, uint8_t deviceId, std::string& error) const;
+
+private:
+    std::array<Slot, kNumSlots> slots_{};
+};
+
+bool readFileBytes(const std::string& path, Bytes& out, std::string& error);
+bool writeFileBytes(const std::string& path, const Bytes& data, std::string& error);
+
+}  // namespace vy

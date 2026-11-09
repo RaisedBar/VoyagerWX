@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "voyager-editor",
+  "version": "0.1.0",
+  "description": "Editor / librarian for the Moog Minimoog Voyager",
+  "dependencies": [
+    "wxwidgets",
+    "rtmidi"
+  ],
+  "builtin-baseline": "ed8445dd2a9ba44e0e3ace4e952b2e33130082d9"
+}

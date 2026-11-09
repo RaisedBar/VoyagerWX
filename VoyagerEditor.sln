@@ -1,0 +1,39 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VoyagerEditor", "src\app\VoyagerEditor.vcxproj", "{CA95FBC0-6975-4C24-AC2A-C6482C764A70}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VoyagerCore", "src\core\VoyagerCore.vcxproj", "{314F0C5C-F4C2-43C5-A183-1665855C6F28}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VoyagerTests", "tests\VoyagerTests.vcxproj", "{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}"
+EndProject
+Project("{B7DD6F7E-DEF8-4E67-B5B7-07EF123DB6F0}") = "VoyagerEditorSetup", "installer\VoyagerEditorSetup.wixproj", "{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{CA95FBC0-6975-4C24-AC2A-C6482C764A70}.Debug|x64.ActiveCfg = Debug|x64
+		{CA95FBC0-6975-4C24-AC2A-C6482C764A70}.Debug|x64.Build.0 = Debug|x64
+		{CA95FBC0-6975-4C24-AC2A-C6482C764A70}.Release|x64.ActiveCfg = Release|x64
+		{CA95FBC0-6975-4C24-AC2A-C6482C764A70}.Release|x64.Build.0 = Release|x64
+		{314F0C5C-F4C2-43C5-A183-1665855C6F28}.Debug|x64.ActiveCfg = Debug|x64
+		{314F0C5C-F4C2-43C5-A183-1665855C6F28}.Debug|x64.Build.0 = Debug|x64
+		{314F0C5C-F4C2-43C5-A183-1665855C6F28}.Release|x64.ActiveCfg = Release|x64
+		{314F0C5C-F4C2-43C5-A183-1665855C6F28}.Release|x64.Build.0 = Release|x64
+		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Debug|x64.ActiveCfg = Debug|x64
+		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Debug|x64.Build.0 = Debug|x64
+		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Release|x64.ActiveCfg = Release|x64
+		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Release|x64.Build.0 = Release|x64
+		{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}.Debug|x64.ActiveCfg = Release|x64
+		{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}.Release|x64.ActiveCfg = Release|x64
+		{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

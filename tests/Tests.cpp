@@ -1,0 +1,444 @@
+// Minimal self-contained tests for VoyagerCore (no MIDI hardware needed).
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+#include <string>
+
+#include "Connection.h"
+#include "Library.h"
+#include "Params.h"
+#include "PortMatch.h"
+#include "Preset.h"
+#include "SysEx.h"
+#include "TransferQueue.h"
+
+using namespace vy;
+
+static int g_failures = 0, g_checks = 0;
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        if (!(cond)) {                                                           \
+            ++g_failures;                                                        \
+            std::printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                        \
+    } while (0)
+
+static const ParamDef& def(P p) { return ParamTable::instance().get(p); }
+
+static void testParamTable() {
+    const auto& t = ParamTable::instance();
+    CHECK(static_cast<int>(t.all().size()) == kNumParams);
+    std::set<std::string> keys;
+    std::set<int> bits;
+    for (const auto& d : t.all()) {
+        CHECK(d.id == static_cast<int>(&d - t.all().data()));
+        CHECK(!d.key.empty() && keys.insert(d.key).second);  // unique keys
+        CHECK(d.min <= d.max);
+        CHECK(d.defaultValue >= d.min && d.defaultValue <= d.max);
+        CHECK(d.lo.width > 0);
+        if (d.format == Format::Choice) {
+            CHECK(d.choices != nullptr);
+            if (d.choices) CHECK(d.max < static_cast<int>(d.choices->size()));
+        }
+        if (d.isKnob()) CHECK(d.width() == 16 && d.lo.pos % 8 == 0 && d.max == 65535);
+        if (d.ccKind == CcKind::Pair) CHECK(d.isKnob() && d.cc >= 1 && d.cc <= 31);
+        if (!d.hidden) CHECK(!d.page.empty() && !d.group.empty());
+        // No two parameters share a bit, and every field lies inside the 125-byte sound
+        // (outside the name).
+        for (const BitField& f : {d.lo, d.hi})
+            for (int i = 0; i < f.width; ++i) {
+                int b = f.pos + i;
+                CHECK(bits.insert(b).second);
+                CHECK(b < kDataSize * 8);
+                CHECK(b < kNameOffset * 8 || b >= (kNameOffset + kNameLength) * 8);
+            }
+    }
+    // A few fields against the dump format tables (byte * 8 + bit).
+    CHECK(def(P::LfoRate).lo.pos == 18 * 8);
+    CHECK(def(P::FilterCutoff).lo.pos == 48 * 8);
+    CHECK(def(P::MasterVolume).lo.pos == 74 * 8);
+    CHECK(def(P::Osc3Octave).lo.pos == 79 * 8 && def(P::Osc3Octave).lo.width == 3);
+    CHECK(def(P::WheelPgmDest).lo.pos == 81 * 8 + 7 && def(P::WheelPgmDest).lo.width == 3);
+    CHECK(def(P::Shaping2FixedHigh).lo.pos == 124 * 8);
+    // CC chart.
+    CHECK(t.findCc(19) == &def(P::FilterCutoff));
+    bool lsb = false;
+    CHECK(t.findCc(51, &lsb) == &def(P::FilterCutoff) && lsb);
+    CHECK(t.findCc(44, &lsb) == &def(P::Osc3Freq) && lsb);  // the manual misprints this as 45
+    CHECK(t.findCc(45, &lsb) == &def(P::Osc3Wave) && lsb);
+    CHECK(t.findCc(86) == &def(P::FilterMode) && def(P::FilterMode).ccKind == CcKind::Switch);
+    CHECK(t.findCc(68) == &def(P::WheelSource) && def(P::WheelSource).ccKind == CcKind::Selector);
+    CHECK(t.findCc(1) == nullptr && t.findCc(2) == nullptr && t.findCc(4) == nullptr);
+    CHECK(t.findKey("filter.cutoff") == &def(P::FilterCutoff));
+    // Lists from the manual.
+    CHECK(lists::soundCategories().size() == 32 && lists::soundCategories()[16] == "not assigned");
+    CHECK(lists::potMapTargets().size() == 40);
+    CHECK(lists::tsDestinations().size() == 32);
+    CHECK(lists::tsGateDestinations().size() == 14 && lists::tsGateDestinations()[7] == "no switch");
+    CHECK(lists::shapingSources().size() == 43 && lists::shapingSources()[11] == "fixed value");
+    CHECK(lists::gateSources().size() == 7);
+    CHECK(lists::bendAmounts().size() == 11 && lists::bendAmounts()[4] == "fourth");
+    for (const auto& name : t.pages()) {
+        bool used = false;
+        for (const auto& d : t.all()) used = used || d.page == name;
+        CHECK(used);
+    }
+}
+
+static void testValues() {
+    CHECK(knobDisplay(0) == 0 && knobDisplay(65535) == 255);
+    for (int v = 0; v <= 255; ++v) CHECK(knobDisplay(knobRaw(v)) == v);
+    CHECK(formatValue(def(P::FilterCutoff), knobRaw(128)) == "128");
+    CHECK(formatValue(def(P::Osc2Freq), 32768) == "0");
+    CHECK(formatValue(def(P::FilterEnvAmount), knobRaw(192)) == "+64");
+    CHECK(formatValue(def(P::FilterSpacing), 0) == "-128");
+    CHECK(formatValue(def(P::Osc1Octave), 2) == "8 foot");
+    CHECK(formatValue(def(P::GlideOn), 1) == "on");
+    CHECK(formatValue(def(P::Shaping1FixedHigh), 5) == "+5");
+    CHECK(formatValue(def(P::Shaping1FixedHigh), -5) == "-5");
+    CHECK(formatValue(def(P::TsGateCc), 64) == "CC 64");
+    // CC <-> value.
+    CHECK(knobFromCc14(0) == 0 && knobFromCc14(0x3FFF) == 65535);
+    CHECK(knobToCc14(65535) == 0x3FFF);
+    for (int v14 : {0, 1, 100, 8192, 16383}) CHECK(knobToCc14(knobFromCc14(v14)) == v14);
+    const ParamDef& src = def(P::WheelSource);  // 6 positions
+    for (int i = 0; i <= 5; ++i) CHECK(valueFromCc(src, ccFromValue(src, i)) == i);
+    CHECK(valueFromCc(src, 0) == 0 && valueFromCc(src, 15) == 0 && valueFromCc(src, 16) == 1);
+    CHECK(valueFromCc(src, 79) == 4 && valueFromCc(src, 80) == 5 && valueFromCc(src, 127) == 5);
+    const ParamDef& sync = def(P::LfoSync);  // 4 positions, 32 wide
+    for (int i = 0; i <= 3; ++i) CHECK(valueFromCc(sync, ccFromValue(sync, i)) == i);
+    CHECK(valueFromCc(sync, 31) == 0 && valueFromCc(sync, 32) == 1 && valueFromCc(sync, 127) == 3);
+    CHECK(valueFromCc(def(P::GlideOn), 63) == 0 && valueFromCc(def(P::GlideOn), 64) == 1);
+    CHECK(ccFromValue(def(P::GlideOn), 1) == 127);
+    CHECK(valueFromCc(def(P::FilterMode), 100) == 1);
+}
+
+static void testPreset() {
+    Bytes d(4, 0);
+    writeBits(d, 3, 7, 0x55);
+    CHECK(readBits(d, 3, 7) == 0x55);
+    writeBits(d, 3, 7, 0);
+    CHECK(d == Bytes(4, 0));
+
+    Preset init = Preset::makeInit();
+    CHECK(init.name() == "Init");
+    for (const auto& pd : ParamTable::instance().all()) CHECK(init.get(pd) == pd.defaultValue);
+    CHECK(init.get(P::Osc1On) == 1 && init.get(P::Osc2On) == 0);
+    CHECK(init.get(P::FilterAPoles) == 3 && init.get(P::FilterBPoles) == 3);
+    CHECK(knobDisplay(init.get(P::LfoRate)) == 155);
+
+    Preset p;
+    p.set(P::FilterAPoles, 2);  // MSB 1, LSB 0
+    CHECK(readBits(p.data(), 83 * 8 + 4, 1) == 1 && readBits(p.data(), 83 * 8 + 5, 1) == 0);
+    CHECK(p.get(P::FilterAPoles) == 2);
+    p.set(P::Shaping1FixedHigh, -64);
+    CHECK(p.get(P::Shaping1FixedHigh) == -64 && p.data()[121] == 0xC0);
+    p.set(P::Shaping1FixedHigh, 99);  // clamped
+    CHECK(p.get(P::Shaping1FixedHigh) == 64);
+    p.set(P::Osc1Octave, 9);  // clamped to 1 foot
+    CHECK(p.get(P::Osc1Octave) == 5);
+    p.setName("A name that is far too long for the Voyager");
+    CHECK(p.name().size() == static_cast<size_t>(kNameLength));
+    p.setName("Caf\xC3\xA9");
+    CHECK(p.name() == "Caf??");
+    p.setName("Bass  ");
+    CHECK(p.name() == "Bass");
+}
+
+// The documented byte / bit positions in the MIDI message, with byte 1 = the manufacturer ID
+// (the tables do not count F0), so table byte n = message index n.
+static void testDumpLayout() {
+    Preset p;
+    p.setName("A");
+    p.set(P::PotMap1Source, 0x25);
+    p.set(P::PotMap1Dir, 1);
+    p.set(P::LfoRate, 7);
+    p.set(P::FilterCutoff, 0xFFFF);
+    p.set(P::KeyboardMode, 3);
+    p.set(P::FilterAPoles, 2);
+    p.set(P::FilterBPoles, 1);
+    Bytes m = sysex::panelDump(0, p.data());
+    CHECK(m.size() == 5 + 143 + 1);
+    CHECK(m[0] == 0xF0 && m[1] == 0x04 && m[2] == 0x01 && m[3] == 0x00 && m[4] == 0x02 && m.back() == 0xF7);
+    for (size_t i = 1; i + 1 < m.size(); ++i) CHECK(m[i] < 0x80);
+    CHECK(m[5] == 0x25);              // byte 5: pot map 1 source D0-D5
+    CHECK((m[6] & 0x01) == 0x01);     // byte 6, bit 0: pot map 1 dir
+    CHECK(m[25] == 0x70);             // byte 25, bits 4-6: LFO rate D0-D2
+    CHECK((m[59] & 0x40) && m[60] == 0x7F && m[61] == 0x7F && (m[62] & 0x01));  // filter cutoff
+    CHECK(m[101] == 'A');             // byte 101: preset name 1 D0-D6
+    CHECK(m[102] == ((' ' << 1) & 0x7F));  // byte 102: name 1 D7 in bit 0, name 2 D0-D5 above
+    CHECK((m[128] & 0x18) == 0x18);   // byte 128, bits 3-4: KB mode D0-D1
+    CHECK((m[100] & 0x08) && !(m[100] & 0x10));  // byte 100: A pole MSB (bit 3), LSB (bit 4)
+    CHECK(m[96] & 0x04);              // byte 96, bit 2: B pole LSB
+
+    // The single preset dump has the preset number in byte 5, so everything moves up a byte.
+    Bytes s = sysex::presetDump(0x10, 99, p.data());
+    CHECK(s.size() == 5 + 1 + 143 + 1 && s[3] == 0x10 && s[4] == 0x03 && s[5] == 99);
+    CHECK(s[6] == 0x25 && s[102] == 'A' && s[26] == 0x70);
+
+    auto parsed = sysex::parse(m);
+    CHECK(parsed && parsed->kind == sysex::Kind::PanelDump && parsed->data == p.data());
+    auto ps = sysex::parse(s);
+    CHECK(ps && ps->kind == sysex::Kind::PresetDump && ps->program == 99 && ps->deviceId == 0x10);
+    CHECK(ps && Preset::fromData(ps->data) == p);
+
+    CHECK(sysex::requestPanel(3) == Bytes({0xF0, 0x04, 0x01, 0x03, 0x05, 0xF7}));
+    CHECK(sysex::requestPreset(0, 127) == Bytes({0xF0, 0x04, 0x01, 0x00, 0x06, 0x7F, 0xF7}));
+    CHECK(sysex::requestAllPresets(0) == Bytes({0xF0, 0x04, 0x01, 0x00, 0x04, 0xF7}));
+    auto rq = sysex::parse(sysex::requestPreset(0, 5));
+    CHECK(rq && rq->kind == sysex::Kind::Request && rq->program == 5);
+    auto mk = sysex::parse(sysex::libraryMarker(4));
+    CHECK(mk && mk->kind == sysex::Kind::LibraryMarker && mk->bank == 4);
+    CHECK(!sysex::parse(Bytes{0xF0, 0x01}));
+    auto other = sysex::parse(Bytes{0xF0, 0x43, 0x10, 0x00, 0xF7});
+    CHECK(other && other->kind == sysex::Kind::Unknown);
+    // Truncated dump: not taken as a sound.
+    Bytes shortDump(m.begin(), m.begin() + 40);
+    shortDump.push_back(0xF7);
+    auto sd = sysex::parse(shortDump);
+    CHECK(sd && sd->kind == sysex::Kind::OtherVoyager);
+
+    // Pack / unpack.
+    Bytes data(kDataSize);
+    for (int i = 0; i < kDataSize; ++i) data[static_cast<size_t>(i)] = static_cast<uint8_t>(i * 37 + 11);
+    Bytes packed = sysex::packBits(data, 143);
+    CHECK(packed.size() == 143);
+    for (uint8_t b : packed) CHECK(b < 0x80);
+    CHECK(sysex::unpackBits(packed, kDataSize) == data);
+
+    auto parts = sysex::split(Bytes{0x00, 0xF0, 0x04, 0xF7, 0x99, 0xF0, 0x01, 0x90, 0xF0, 0x7D, 0xF7});
+    CHECK(parts.size() == 2);
+}
+
+// A bank dump laid out as users have reported it: 128-byte records (3 extra bytes before the
+// name), 1,024 bits apart, starting a few bits in.
+static Bytes makeBankPayload(std::vector<Preset>& presets, int offsetBits) {
+    const int stride = 1024;
+    const size_t bits = static_cast<size_t>(offsetBits) + stride * 128 + 40;
+    Bytes stream((bits + 7) / 8, 0);
+    presets.clear();
+    for (int k = 0; k < 128; ++k) {
+        Preset p = Preset::makeInit();
+        p.setName("Preset " + std::to_string(k + 1));
+        p.set(P::FilterCutoff, k * 500);
+        p.set(P::Osc2Octave, k % 6);
+        p.set(P::PotMap3Dest, k % 40);
+        presets.push_back(p);
+        Bytes rec(p.data().begin(), p.data().begin() + kNameOffset);
+        rec.insert(rec.end(), {0x11, 0x22, 0x33});
+        rec.insert(rec.end(), p.data().begin() + kNameOffset, p.data().end());
+        for (size_t i = 0; i < rec.size(); ++i)
+            writeBits(stream, static_cast<size_t>(offsetBits) + static_cast<size_t>(stride) * k + i * 8, 8, rec[i]);
+    }
+    return sysex::packBits(stream, (bits + 6) / 7);
+}
+
+static void testBankDecode() {
+    std::vector<Preset> presets;
+    for (int offset : {0, 10, 17}) {
+        Bytes payload = makeBankPayload(presets, offset);
+        auto d = sysex::decodeBank(payload);
+        CHECK(d.ok);
+        CHECK(d.presets.size() == 128);
+        bool same = d.ok && d.presets.size() == 128;
+        for (int k = 0; same && k < 128; ++k) same = Preset::fromData(d.presets[static_cast<size_t>(k)]) == presets[static_cast<size_t>(k)];
+        CHECK(same);
+        Bytes msg = {0xF0, 0x04, 0x01, 0x00, 0x01};
+        msg.insert(msg.end(), payload.begin(), payload.end());
+        msg.push_back(0xF7);
+        auto m = sysex::parse(msg);
+        CHECK(m && m->kind == sysex::Kind::BankDump && m->bankDecoded);
+    }
+    // Random data is not mistaken for a bank.
+    std::srand(1);
+    Bytes junk(18728);
+    for (auto& b : junk) b = static_cast<uint8_t>(std::rand() & 0x7F);
+    CHECK(!sysex::decodeBank(junk).ok);
+    CHECK(!sysex::decodeBank(Bytes(100, 0)).ok);
+}
+
+static void testCcParser() {
+    CcParser parser;
+    CcParser::Result r;
+    const uint8_t msb[] = {0xB0, 19, 0x40}, lsb[] = {0xB0, 51, 0x01};
+    CHECK(parser.feed(msb, 3, 0, r) && r.def == &def(P::FilterCutoff) && r.value == knobFromCc14(0x40 << 7));
+    CHECK(parser.feed(lsb, 3, 0, r) && r.def == &def(P::FilterCutoff) && r.value == knobFromCc14((0x40 << 7) | 1));
+    const uint8_t other[] = {0xB1, 19, 0x40};
+    CHECK(!parser.feed(other, 3, 0, r));  // another channel
+    const uint8_t lonelyLsb[] = {0xB0, 52, 5};
+    CHECK(parser.feed(lonelyLsb, 3, 0, r) && r.def == nullptr);
+    const uint8_t sw[] = {0xB0, 82, 127};
+    CHECK(parser.feed(sw, 3, 0, r) && r.def == &def(P::Osc1On) && r.value == 1);
+    const uint8_t sel[] = {0xB0, 74, 40};
+    CHECK(parser.feed(sel, 3, 0, r) && r.def == &def(P::Osc1Octave) && r.value == 2);
+    const uint8_t wheel[] = {0xB0, 1, 99};
+    CHECK(parser.feed(wheel, 3, 0, r) && r.def == nullptr && r.cc == 1 && r.ccValue == 99);
+    const uint8_t note[] = {0x90, 60, 100};
+    CHECK(!parser.feed(note, 3, 0, r));
+}
+
+static void testLibrary() {
+    Library lib;
+    Preset a = Preset::makeInit();
+    a.setName("Alpha");
+    Preset b = Preset::makeInit();
+    b.setName("Bravo");
+    b.set(P::FilterCutoff, 1234);
+    lib.setPreset(Library::slotIndex(0, 0), a, false);
+    lib.setPreset(Library::slotIndex(2, 127), b, true);
+    CHECK(Library::slotLabel(Library::slotIndex(0, 0)) == "A001");
+    CHECK(Library::slotLabel(Library::slotIndex(2, 127)) == "C128");
+    CHECK(Library::slotLabel(kNumSlots - 1) == "G128");
+    CHECK(lib.filledCount() == 2 && lib.filledCount(2) == 1);
+    Bytes file = lib.saveSyx(0);
+    Library lib2;
+    auto r = lib2.loadSyx(file, 6);
+    CHECK(r.presets == 2 && r.ignored == 0);
+    CHECK(lib2.slot(Library::slotIndex(0, 0)).name == "Alpha");
+    CHECK(lib2.slot(Library::slotIndex(2, 127)).preset == b);
+    CHECK(!lib2.slot(Library::slotIndex(2, 127)).modified);
+    // A bank exported for other tools has no marker: it goes into the chosen bank.
+    Library lib3;
+    auto r3 = lib3.loadSyx(lib.exportBank(0, 2), 4);
+    CHECK(r3.presets == 1 && lib3.slot(Library::slotIndex(4, 127)).name == "Bravo");
+    // Panel dumps are offered to the editor.
+    auto r4 = lib3.loadSyx(sysex::panelDump(0, a.data()), 0);
+    CHECK(r4.panels == 1 && r4.panelPresets.size() == 1 && r4.panelPresets[0] == a);
+    lib.setName(Library::slotIndex(0, 0), "Renamed");
+    CHECK(lib.slot(0).name == "Renamed" && lib.slot(0).modified && lib.slot(0).preset.name() == "Renamed");
+    lib.clear(0);
+    CHECK(!lib.slot(0).hasData && lib.filledCount() == 1);
+    // A bank dump in a file fills the bank.
+    std::vector<Preset> presets;
+    Bytes payload = makeBankPayload(presets, 10);
+    Bytes msg = {0xF0, 0x04, 0x01, 0x00, 0x01};
+    msg.insert(msg.end(), payload.begin(), payload.end());
+    msg.push_back(0xF7);
+    Library lib4;
+    auto r5 = lib4.loadSyx(msg, 1);
+    CHECK(r5.bankDumps == 1 && r5.presets == 128 && lib4.filledCount(1) == 128);
+    CHECK(lib4.slot(Library::slotIndex(1, 4)).name == "Preset 5");
+}
+
+static void testTransferQueue() {
+    std::vector<Bytes> sent;
+    TransferQueue q([&](const Bytes& b) {
+        sent.push_back(b);
+        return true;
+    });
+    int done = 0;
+    TransferJob j1;
+    j1.message = sysex::requestPreset(0, 3);
+    j1.expect = sysex::Kind::PresetDump;
+    j1.program = 3;
+    j1.timeoutMs = 100;
+    j1.retries = 1;
+    j1.onDone = [&](const sysex::Message* m) {
+        if (m) ++done;
+    };
+    q.add(j1);
+    TransferJob w;  // fire and forget with a pause after it
+    w.message = sysex::presetDump(0, 1, Preset().data());
+    w.gapMs = 300;
+    q.add(w);
+    TransferJob last;
+    last.message = sysex::requestPanel(0);
+    q.add(last);
+
+    q.tick(0);
+    CHECK(sent.size() == 1);
+    sysex::Message wrong;
+    wrong.kind = sysex::Kind::PresetDump;
+    wrong.program = 4;
+    CHECK(!q.onMessage(wrong, 10));
+    sysex::Message right = wrong;
+    right.program = 3;
+    CHECK(q.onMessage(right, 20));
+    CHECK(done == 1);
+    CHECK(sent.size() == 2);  // the write went out at once
+    q.tick(100);
+    CHECK(sent.size() == 2);  // still pausing
+    q.tick(321);
+    CHECK(sent.size() == 3);
+    CHECK(!q.busy());
+
+    // Timeout with one retry.
+    sent.clear();
+    int failed = 0;
+    TransferJob t = j1;
+    t.onDone = [&](const sysex::Message* m) {
+        if (!m) ++failed;
+    };
+    q.add(t);
+    q.tick(1000);
+    q.tick(1101);
+    CHECK(sent.size() == 2);
+    q.tick(1202);
+    CHECK(failed == 1 && !q.busy());
+}
+
+static void testConnection() {
+    using S = ConnectionMonitor::State;
+    using E = ConnectionMonitor::Event;
+    ConnectionMonitor c;
+    c.heartbeatMs = 1000;
+    c.retryMs = 500;
+    CHECK(!c.checkDue(0, false));
+    c.portsChanged(true);
+    CHECK(c.state() == S::Checking && c.checkDue(0, true));  // port-change checks do not wait
+    c.checkSent(0);
+    CHECK(!c.checkDue(10, false));
+    CHECK(c.onNoReply(100) == E::NotFound && c.state() == S::NotFound);
+    CHECK(!c.checkDue(400, false) && c.checkDue(500, false));
+    c.checkSent(500);
+    CHECK(c.onReply(600) == E::Connected && c.connected() && c.everConnected());
+    CHECK(!c.checkDue(1200, false));
+    CHECK(!c.checkDue(1700, true));  // heartbeat waits for transfers
+    CHECK(c.checkDue(1700, false) && c.isHeartbeat());
+    c.onTraffic(1650);
+    CHECK(!c.checkDue(1700, false));
+    c.checkSent(2700);
+    CHECK(c.onNoReply(3000) == E::Lost && c.state() == S::Lost);
+    CHECK(c.onNoReply(3600) == E::None);
+    c.onTraffic(3700);
+    CHECK(c.checkDue(3700, true));
+    c.checkSent(3700);
+    CHECK(c.onReply(3800) == E::Reconnected);
+    c.heartbeatMs = 0;  // heartbeat off
+    CHECK(!c.checkDue(100000, false));
+    c.portsChanged(false);
+    CHECK(c.state() == S::NoPorts && !c.checkDue(200000, false));
+}
+
+static void testPorts() {
+    CHECK(portBaseName("UM-ONE 1") == "UM-ONE");
+    CHECK(portBaseName("UM-ONE") == "UM-ONE");
+    CHECK(portBaseName("MIDI 2x2 12") == "MIDI 2x2");
+    auto m = findPort({"UM-ONE 3", "Other 0"}, "UM-ONE 1");
+    CHECK(m && m->name == "UM-ONE 3" && !m->exact);
+    CHECK(!findPort({"UM-ONE 3", "UM-ONE 4"}, "UM-ONE 1"));
+    CHECK(findPort({"UM-ONE 1"}, "UM-ONE 1")->exact);
+    CHECK(isVoyagerPortName("Moog Voyager") && isVoyagerPortName("MINIMOOG 2") && !isVoyagerPortName("UM-ONE"));
+    CHECK(isSoftwarePortName("Microsoft GS Wavetable Synth 0"));
+    auto pairs = voyagerPortPairs({"UM-ONE 0", "Voyager In 1", "loopMIDI Port 2"},
+                                  {"Microsoft GS Wavetable Synth 0", "UM-ONE 1", "Voyager Out 2"});
+    CHECK(pairs.size() == 2);
+    CHECK(pairs.size() == 2 && pairs[0].input == "Voyager In 1" && pairs[0].output == "Voyager Out 2");
+    CHECK(pairs.size() == 2 && pairs[1].input == "UM-ONE 0" && pairs[1].output == "UM-ONE 1");
+}
+
+int main() {
+    testParamTable();
+    testValues();
+    testPreset();
+    testDumpLayout();
+    testBankDecode();
+    testCcParser();
+    testLibrary();
+    testTransferQueue();
+    testConnection();
+    testPorts();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

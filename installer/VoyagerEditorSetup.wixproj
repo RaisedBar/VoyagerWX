@@ -1,0 +1,20 @@
+<Project Sdk="WixToolset.Sdk/6.0.2">
+  <!-- MSI installer for the Windows build of VoyagerEditor.
+       Build the Release configuration: Debug builds link the debug CRT, which may not be
+       redistributed. The solution only builds this project in Release|x64. -->
+  <PropertyGroup>
+    <ProductVersion Condition="'$(ProductVersion)'==''">0.1.0</ProductVersion>
+    <OutputName>VoyagerEditor-$(ProductVersion)-$(Platform)</OutputName>
+    <OutputType>Package</OutputType>
+    <!-- Folder holding VoyagerEditor.exe and the DLLs vcpkg / the CRT copy next to it. -->
+    <AppBinDir>$(MSBuildThisFileDirectory)..\bin\$(Platform)\$(Configuration)</AppBinDir>
+    <RepoRoot>$(MSBuildThisFileDirectory)..</RepoRoot>
+    <DefineConstants>ProductVersion=$(ProductVersion);AppBinDir=$(AppBinDir);RepoRoot=$(RepoRoot)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\app\VoyagerEditor.vcxproj" />
+  </ItemGroup>
+</Project>

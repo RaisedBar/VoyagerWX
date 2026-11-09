@@ -1,0 +1,109 @@
+#include "MidiSettingsDialog.h"
+
+#include <algorithm>
+
+#include "Accessibility.h"
+#include "MidiIO.h"
+#include "PortMatch.h"
+
+MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
+    : wxDialog(parent, wxID_ANY, "MIDI Settings") {
+    auto* grid = new wxFlexGridSizer(2, FromDIP(6), FromDIP(10));
+    grid->AddGrowableCol(1, 1);
+
+    in_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(280), -1));
+    out_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(280), -1));
+    wxArrayString channels;
+    for (int c = 1; c <= 16; ++c) channels.Add(wxString::Format("%d", c));
+    channel_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, channels);
+    channel_->SetSelection(s.channel);
+    // The Voyager's menu shows the ID as 1-128; the SysEx byte is 0-127 (assumed to be the
+    // menu number minus one).
+    wxArrayString devs;
+    for (int d = 0; d < 128; ++d) devs.Add(wxString::Format("%d (SysEx byte 0x%02X)", d + 1, d));
+    device_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, devs);
+    device_->SetSelection(std::clamp(s.deviceId, 0, 127));
+    wxArrayString banks;
+    banks.Add("CC 0 (bank select MSB)");
+    banks.Add("CC 32 (bank select LSB)");
+    banks.Add("CC 0 and CC 32");
+    bankSelect_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, banks);
+    bankSelect_->SetSelection(static_cast<int>(s.bankSelect));
+    logChannel_ = new wxCheckBox(this, wxID_ANY, "Log channel messages (CC / program change) as well as SysEx");
+    logChannel_->SetValue(s.logChannel);
+    a11y::setName(in_, "MIDI input port, from synth");
+    a11y::setName(out_, "MIDI output port, to synth");
+    a11y::setName(channel_, "MIDI channel");
+    a11y::setName(device_, "SysEx device ID, as shown on the Voyager");
+    a11y::setName(bankSelect_, "Bank select controller");
+
+    // Each label must precede its control in tab order so its mnemonic (Alt+letter) and
+    // screen-reader label association point at the right control.
+    auto row = [&](const wxString& text, wxWindow* ctrl, int flags) {
+        auto* st = new wxStaticText(this, wxID_ANY, text);
+        ctrl->MoveAfterInTabOrder(st);
+        grid->Add(st, 0, wxALIGN_CENTER_VERTICAL);
+        grid->Add(ctrl, 1, flags);
+    };
+    row("MIDI &input (from synth):", in_, wxEXPAND);
+    row("MIDI &output (to synth):", out_, wxEXPAND);
+    row("MIDI &channel:", channel_, 0);
+    row("SysEx &device ID:", device_, 0);
+    row("&Bank select:", bankSelect_, 0);
+    logChannel_->MoveAfterInTabOrder(bankSelect_);
+    grid->AddSpacer(1);
+    grid->Add(logChannel_);
+
+    auto* refresh = new wxButton(this, wxID_ANY, "&Rescan ports");
+    refresh->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { fillPorts(in_->GetStringSelection(), out_->GetStringSelection()); });
+
+    auto* note = new wxStaticText(
+        this, wxID_ANY,
+        "On the Voyager, in Master Mode: set MIDI IN and OUT to on, set the MIDI channels to match, enable "
+        "RECEIVE PRESETS (SysEx) and MIDI PRG CHANGE, and check the SYSEX DEVICE ID. Connect both MIDI IN and "
+        "MIDI OUT: the editor asks the Voyager for its panel to check the connection.");
+    note->Wrap(FromDIP(460));
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(grid, 0, wxEXPAND | wxALL, FromDIP(12));
+    sizer->Add(refresh, 0, wxLEFT | wxRIGHT, FromDIP(12));
+    sizer->Add(note, 0, wxALL, FromDIP(12));
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(12));
+    SetSizerAndFit(sizer);
+    fillPorts(s.inPort, s.outPort);
+    CentreOnParent();
+}
+
+void MidiSettingsDialog::fillPorts(const wxString& in, const wxString& out) {
+    auto fill = [](wxChoice* c, const std::vector<std::string>& names, const wxString& sel) {
+        c->Clear();
+        c->Append("(none)");
+        int idx = 0;
+        for (size_t i = 0; i < names.size(); ++i) {
+            wxString n = wxString::FromUTF8(names[i]);
+            c->Append(n);
+            if (n == sel) idx = static_cast<int>(i) + 1;
+        }
+        // Default to the first port that names the Voyager or Moog.
+        if (idx == 0 && sel.empty())
+            for (size_t i = 0; i < names.size(); ++i)
+                if (vy::isVoyagerPortName(names[i])) {
+                    idx = static_cast<int>(i) + 1;
+                    break;
+                }
+        c->SetSelection(idx);
+    };
+    fill(in_, vy::MidiIO::inputPorts(), in);
+    fill(out_, vy::MidiIO::outputPorts(), out);
+}
+
+MidiSettings MidiSettingsDialog::settings() const {
+    MidiSettings s;
+    s.inPort = in_->GetSelection() > 0 ? in_->GetStringSelection() : wxString();
+    s.outPort = out_->GetSelection() > 0 ? out_->GetStringSelection() : wxString();
+    s.channel = std::max(0, channel_->GetSelection());
+    s.deviceId = std::max(0, device_->GetSelection());
+    s.bankSelect = static_cast<BankSelectMode>(std::max(0, bankSelect_->GetSelection()));
+    s.logChannel = logChannel_->GetValue();
+    return s;
+}

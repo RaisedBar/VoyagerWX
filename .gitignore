@@ -1,0 +1,8 @@
+.vs/
+bin/
+obj/
+vcpkg_installed/
+*.user
+*.aps
+build/
+UpgradeLog*.htm
