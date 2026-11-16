@@ -65,6 +65,8 @@ set(APP_SOURCES
     src/app/App.cpp                src/app/App.h
     src/app/AppContext.h
     src/app/MainFrame.cpp          src/app/MainFrame.h
+    src/app/ContextHelp.cpp        src/app/ContextHelp.h
+    src/app/HelpTexts.cpp
     src/app/EditorPanel.cpp        src/app/EditorPanel.h
     src/app/ParamControls.cpp      src/app/ParamControls.h
     src/app/EnvelopeView.cpp       src/app/EnvelopeView.h
@@ -86,7 +88,7 @@ else()
 endif()
 
 add_executable(VoyagerEditor WIN32 MACOSX_BUNDLE ${APP_SOURCES})
-target_link_libraries(VoyagerEditor PRIVATE VoyagerCore wx::core wx::base wx::wxxml)
+target_link_libraries(VoyagerEditor PRIVATE VoyagerCore wx::core wx::base wx::wxxml wx::webview)
 target_compile_options(VoyagerEditor PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${VY_WARNINGS}>)
 if(VY_TABLE_USE_DATAVIEW)
     target_compile_definitions(VoyagerEditor PRIVATE VY_TABLE_USE_DATAVIEW)
@@ -96,6 +98,12 @@ if(WIN32)
     target_link_libraries(VoyagerEditor PRIVATE oleacc uiautomationcore)
     # The application manifest (DPI awareness, common controls v6) comes from wx/msw/wx.rc.
     target_link_options(VoyagerEditor PRIVATE /MANIFEST:NO)
+    # wxWebView's Edge backend (F1 help) loads WebView2Loader.dll at run time, so vcpkg's
+    # automatic DLL deployment does not copy it.
+    set(APP_WEBVIEW2_LOADER "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>bin/WebView2Loader.dll")
+    add_custom_command(TARGET VoyagerEditor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${APP_WEBVIEW2_LOADER}" "$<TARGET_FILE_DIR:VoyagerEditor>"
+        COMMENT "Copying WebView2Loader.dll")
 elseif(APPLE)
     target_link_libraries(VoyagerEditor PRIVATE "-framework AppKit")
     # Change the bundle identifier to your own reverse-DNS name before distributing.

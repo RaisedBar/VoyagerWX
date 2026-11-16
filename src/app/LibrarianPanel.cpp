@@ -8,6 +8,7 @@
 
 #include "Accessibility.h"
 #include "AppContext.h"
+#include "ContextHelp.h"
 #include "EditorPanel.h"
 #include "TableView.h"
 
@@ -123,6 +124,26 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     sizer->Add(bottom, 0, wxEXPAND | wxALL, FromDIP(6));
     SetSizer(sizer);
 
+    help::set(this, "Librarian tab",
+              "A library of the Voyager's 896 presets: 7 banks (A to G) of 128. Presets are read from and written to "
+              "the Voyager one at a time, or a whole bank at once with a bank dump, and kept in a library file on this "
+              "computer (File menu).");
+    help::set(bankFilter_, "Show", "Chooses which bank the list shows, or all banks.");
+    help::set(selectBank_, "Select the bank on the Voyager before transfers",
+              "The Voyager reads and writes single presets in its current bank only. With this on, the editor first "
+              "sends Bank Select and a Program Change, which changes the preset the Voyager is playing. The Voyager "
+              "needs MIDI program change enabled in Master Mode.");
+    help::set(verify_, "Verify writes",
+              "Reads every preset back after writing it and compares it. The Voyager does not acknowledge writes, so "
+              "this is the only way to know a write arrived.");
+    help::set(list_->control(), "Preset slots",
+              "The library's presets: location, name, sound category and status. Select several with Shift or Ctrl.\n\n"
+              "- Enter: edit the selected preset\n"
+              "- Ctrl+C and Ctrl+V: copy and paste\n"
+              "- Delete: clear (in the library only)\n"
+              "- F2: rename");
+    help::set(gauge_, "Transfer progress", "How far the current transfers have got.");
+    help::set(cancel_, "Cancel transfer", "Stops the transfers still waiting (also Esc, MIDI > Cancel Transfers).");
     list_->onActivated = [this] { loadIntoEditor(); };
     // (ControlDown() is the Command key on macOS.)
     list_->onKey = [this](const wxKeyEvent& e) {

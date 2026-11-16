@@ -75,6 +75,8 @@
   <ItemGroup>
     <ClCompile Include="App.cpp" />
     <ClCompile Include="MainFrame.cpp" />
+    <ClCompile Include="ContextHelp.cpp" />
+    <ClCompile Include="HelpTexts.cpp" />
     <ClCompile Include="EditorPanel.cpp" />
     <ClCompile Include="ParamControls.cpp" />
     <ClCompile Include="EnvelopeView.cpp" />
@@ -90,6 +92,7 @@
   <ItemGroup>
     <ClInclude Include="App.h" />
     <ClInclude Include="MainFrame.h" />
+    <ClInclude Include="ContextHelp.h" />
     <ClInclude Include="EditorPanel.h" />
     <ClInclude Include="ParamControls.h" />
     <ClInclude Include="EnvelopeView.h" />
@@ -110,5 +113,29 @@
       <Project>{314F0C5C-F4C2-43C5-A183-1665855C6F28}</Project>
     </ProjectReference>
   </ItemGroup>
+  <!-- Make sure every vcpkg DLL is next to the exe after each build.
+       vcpkg's own deployment only runs when the exe is relinked, and a Clean or Rebuild (for example
+       in Visual Studio) deletes the DLLs it copied; a later build that does not relink then leaves
+       the program unable to start. It also misses WebView2Loader.dll, which wxWebView's Edge backend
+       (F1 help) loads at run time. The installed bin folder holds only this project's dependencies.
+       _ZVcpkgCurrentInstalledDir is vcpkg's resolved installed\<triplet>\ directory. -->
+  <Target Name="DeployVcpkgDlls" AfterTargets="Build">
+    <PropertyGroup>
+      <VcpkgDllDir Condition="'$(Configuration)'=='Debug'">$(_ZVcpkgCurrentInstalledDir)debug\bin\</VcpkgDllDir>
+      <VcpkgDllDir Condition="'$(Configuration)'!='Debug'">$(_ZVcpkgCurrentInstalledDir)bin\</VcpkgDllDir>
+    </PropertyGroup>
+    <!-- The DLLs vcpkg found the exe needs (written by its deployment step), plus the loader. -->
+    <ReadLinesFromFile File="$(IntDir)vcpkg.applocal.log" Condition="Exists('$(IntDir)vcpkg.applocal.log')">
+      <Output TaskParameter="Lines" ItemName="VcpkgDeployedDll" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <VcpkgDll Include="@(VcpkgDeployedDll->'$(VcpkgDllDir)%(Filename)%(Extension)')" />
+      <VcpkgDll Include="$(VcpkgDllDir)WebView2Loader.dll" />
+      <!-- No record yet (e.g. after a Clean): deploy everything vcpkg installed. -->
+      <VcpkgDll Include="$(VcpkgDllDir)*.dll" Condition="'@(VcpkgDeployedDll)' == ''" />
+      <VcpkgDll Remove="@(VcpkgDll)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(VcpkgDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(VcpkgDllDir)' != ''" />
+  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Accessibility.h"
+#include "ContextHelp.h"
 #include "MidiIO.h"
 #include "PortMatch.h"
 
@@ -70,6 +71,23 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
     sizer->Add(note, 0, wxALL, FromDIP(12));
     sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(12));
     SetSizerAndFit(sizer);
+    help::set(this, "MIDI Settings",
+              "The MIDI ports, channel and SysEx device ID the editor uses to talk to the Voyager. On the Voyager, in "
+              "Master Mode: set MIDI in and out on, set the MIDI channels to match, enable receive presets (SysEx) "
+              "and MIDI program change, and check the SysEx device ID. Connect both MIDI in and MIDI out.");
+    help::set(in_, "MIDI input", "The port the Voyager's messages arrive on (from its MIDI out).");
+    help::set(out_, "MIDI output", "The port used to send to the Voyager (to its MIDI in).");
+    help::set(channel_, "MIDI channel",
+              "The channel for controllers and program changes; it must match the Voyager's MIDI channel in Master "
+              "Mode.");
+    help::set(device_, "SysEx device ID",
+              "Must match the SysEx device ID in the Voyager's Master Mode, which shows it as 1 to 128.");
+    help::set(bankSelect_, "Bank select",
+              "Which bank select controller is sent before a program change to choose one of the Voyager's 7 banks.");
+    help::set(logChannel_, "Log channel messages",
+              "Also show controllers and program changes in the MIDI log, not just SysEx.");
+    help::set(refresh, "Rescan ports", "Lists the MIDI ports again, for example after connecting an interface.");
+    help::enableF1(this);
     fillPorts(s.inPort, s.outPort);
     CentreOnParent();
 }

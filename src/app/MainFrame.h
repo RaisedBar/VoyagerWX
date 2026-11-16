@@ -55,6 +55,7 @@ private:
     void announceStatus(const wxString& message, bool problem);
     void showMidiSettings();
     void appendLog(const wxString& s);
+    void showShortcuts();
     void updateTitle();
 
     AppContext ctx_;

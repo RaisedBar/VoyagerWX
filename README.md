@@ -268,6 +268,18 @@ and labels with Alt-key mnemonics placed directly before their controls.
   and 51." or "6 choices. Sent with a panel dump.", plus notes where the documentation is
   incomplete.
 - Sliders report the displayed value ("+64", "128") as their accessible value.
+- **Context help (F1)** for the item with focus, shown as an HTML page in a `wxWebView` (Edge
+  WebView2 on Windows, WebKit on macOS), so screen readers use browse mode: H moves between
+  headings, L and I between lists and items, and Escape returns to the item. Without a web view
+  (for example without the WebView2 runtime) the same help appears in a read-only text box.
+  For a parameter it gives the current value, what the control does, its choices or range and
+  default, how it is sent (CC or panel dump) and how to change it, then the group and page it
+  is on. The tabs, librarian and MIDI Settings have their own help; other controls fall back to
+  their tool tip. Help > Keyboard Shortcuts (Shift+F1) lists every shortcut. The texts are in
+  `src/app/HelpTexts.cpp` and follow the *Minimoog Voyager User's Manual*; where the manual does
+  not describe a setting (glide mode, A-glide), the help says so. The web view needs the
+  `webview` feature of wxWidgets (in `vcpkg.json`); the build copies `WebView2Loader.dll` next to
+  the exe.
 - `tools\a11y-audit.ps1` (from the 3rd Wave Editor) checks that every native control of the
   running `VoyagerEditor` process has a name: start the editor, open every page, then run
   `powershell -File tools\a11y-audit.ps1` (`-ShowNames` lists them).

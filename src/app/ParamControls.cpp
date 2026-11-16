@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "Accessibility.h"
+#include "ContextHelp.h"
 #include "EnvelopeView.h"
 
 using vy::Format;
@@ -160,6 +161,7 @@ ParamPage::ParamPage(wxWindow* parent, const std::string& page, ParamModel& mode
     SetScrollRate(0, FromDIP(16));
     ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_DEFAULT);
 
+    if (const wxString text = help::pageText(page); !text.empty()) help::set(this, U8(page) + " page", text);
     // Collect parameters per group, preserving first-appearance order of groups.
     for (const auto& d : vy::ParamTable::instance().all()) {
         if (d.page != page || d.hidden) continue;
@@ -203,8 +205,16 @@ void ParamPage::addWidget(wxWindow* parent, wxSizer* sz, const ParamDef& def) {
     sz->Add(st, 0, wxALIGN_CENTER_VERTICAL);
     // The accessible name is just the parameter name: the control lives inside the group's
     // static box, which screen readers already announce ("Filter envelope grouping").
+    const size_t before = parent->GetChildren().size();
     auto w = ParamWidget::create(parent, sz, def, model_, visible);
     w->afterCommit_ = [this] { updateViews(); };
+    // F1 on the parameter's control(s): what it does, its value and choices, from the manual.
+    ParamModel* model = &model_;
+    const help::Provider text = [&def, model] { return help::paramText(def, model->getValue(def)); };
+    const wxWindowList& children = parent->GetChildren();
+    size_t i = 0;
+    for (wxWindow* child : children)
+        if (i++ >= before) help::set(child, help::paramTitle(def), text);
     byId_.emplace(def.id, w.get());
     widgets_.push_back(std::move(w));
 }
@@ -212,6 +222,7 @@ void ParamPage::addWidget(wxWindow* parent, wxSizer* sz, const ParamDef& def) {
 void ParamPage::buildGroup(wxSizer* wrap, const std::string& group, std::vector<const ParamDef*>& defs) {
     auto* sb = new wxStaticBoxSizer(wxVERTICAL, this, U8(group));
     wxWindow* box = sb->GetStaticBox();
+    if (const wxString text = help::groupText(group); !text.empty()) help::set(box, U8(group), text);
 
     // Graphical previews for the envelopes.
     auto getter = [this](vy::P p) { return model_.getValue(vy::ParamTable::instance().get(p)); };

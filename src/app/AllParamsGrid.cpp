@@ -1,6 +1,7 @@
 #include "AllParamsGrid.h"
 
 #include "Accessibility.h"
+#include "ContextHelp.h"
 #include "TableView.h"
 
 namespace {
@@ -71,6 +72,25 @@ AllParamsGrid::AllParamsGrid(wxWindow* parent, ParamModel& model) : wxPanel(pare
     sizer->Add(edit, 0, wxEXPAND | wxALL, FromDIP(6));
     SetSizer(sizer);
 
+    auto selectedHelp = [this] {
+        const vy::ParamDef* d = selected();
+        return d ? "\n\nSelected parameter:\n\n" + help::paramText(*d, model_.getValue(*d)) : wxString();
+    };
+    help::set(this, "All parameters section",
+              "Every field of the preset with its raw value (16-bit for front-panel controls) and where it is stored "
+              "in the Voyager's 125-byte sound, including the panel state not shown in the other sections.");
+    help::set(filter_, "Filter",
+              "Type part of a parameter's name, section, key or CC number to show only matching parameters.");
+    help::set(list_->control(), "Preset parameters", [selectedHelp] {
+        return "The preset's parameters: name, section, where the value is stored, its CC, range, raw value and "
+               "meaning. Press Enter to edit the selected parameter's raw value." +
+               selectedHelp();
+    });
+    help::set(value_, "Raw value", [selectedHelp] {
+        return "The selected parameter's raw value as stored in the sound. Type a value and press Enter (or Apply)." +
+               selectedHelp();
+    });
+    help::set(apply_, "Apply", "Applies the value typed in the Raw value field to the selected parameter.");
     filter_->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { applyFilter(); });
     list_->onSelectionChanged = [this] { onSelect(); };
     list_->onActivated = [this] {

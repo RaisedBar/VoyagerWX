@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "Accessibility.h"
+#include "ContextHelp.h"
 #include "EditorPanel.h"
 #include "LibrarianPanel.h"
 
@@ -27,6 +28,8 @@ enum {
     ID_CancelTransfers,
     ID_ShowEditor,
     ID_ShowLibrarian,
+    ID_ContextHelp,
+    ID_Shortcuts,
     ID_ShowPage1,  // ID_ShowPage1 + 0..7
     ID_ShowPage8 = ID_ShowPage1 + 7,
 };
@@ -59,6 +62,13 @@ MainFrame::MainFrame()
     log_->SetFont(wxFontInfo(9).Family(wxFONTFAMILY_TELETYPE));
     a11y::setName(log_, "MIDI log");
     splitter_->SplitHorizontally(book_, log_, -FromDIP(130));
+    help::set(book_, "Main tabs",
+              "The program's two tabs: Editor edits one Voyager sound, and Librarian keeps a library of presets and "
+              "transfers them to and from the Voyager. Use Left and Right to choose a tab, or Ctrl+E and Ctrl+L from "
+              "anywhere.");
+    help::set(log_, "MIDI log",
+              "The messages sent and received and other events, newest last. View > MIDI Log hides it and View > "
+              "Clear Log empties it.");
 
     CreateStatusBar(3);
     int widths[] = {-2, -2, -1};
@@ -166,6 +176,8 @@ void MainFrame::buildMenu() {
     view->Append(ID_ClearLog, "&Clear Log");
 
     auto* help = new wxMenu;
+    help->Append(ID_ContextHelp, "&Help for the Current Item\tF1");
+    help->Append(ID_Shortcuts, "&Keyboard Shortcuts\tShift+F1");
     help->Append(wxID_ABOUT, "&About");
 
     auto* bar = new wxMenuBar;
@@ -212,6 +224,11 @@ void MainFrame::buildMenu() {
             splitter_->Unsplit(log_);
     }, ID_ShowLog);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { log_->Clear(); }, ID_ClearLog);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { showShortcuts(); }, ID_Shortcuts);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
+        wxWindow* focus = wxWindow::FindFocus();
+        help::show(focus ? focus : this, this, [this] { showShortcuts(); });
+    }, ID_ContextHelp);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
         wxAboutDialogInfo info;
         info.SetName(kTitle);
@@ -221,6 +238,40 @@ void MainFrame::buildMenu() {
                             "Based on the Voyager User's Manual and the Voyager SysEx dump format.");
         wxAboutBox(info, this);
     }, wxID_ABOUT);
+}
+
+void MainFrame::showShortcuts() {
+    static const char* text =
+        "Anywhere in the program\r\n"
+        "  F1: help for the item with focus; Shift+F1: this list\r\n"
+        "  Ctrl+E, Ctrl+L: Editor and Librarian tabs\r\n"
+        "  Ctrl+1 to Ctrl+8: editor sections\r\n"
+        "  Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+Page Down, Ctrl+Page Up): next and previous tab\r\n"
+        "  Ctrl+G: get the Voyager's panel; Ctrl+T: send the panel\r\n"
+        "  Ctrl+M: MIDI settings; Ctrl+K: check the connection\r\n"
+        "  Esc: cancel transfers\r\n"
+        "  Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S: new, open, save, save library as\r\n"
+        "  Ctrl+I, Ctrl+Shift+E: import a preset into the editor, export the editor's preset\r\n"
+        "\r\n"
+        "Librarian list\r\n"
+        "  Enter: edit the selected preset\r\n"
+        "  Ctrl+C, Ctrl+V: copy and paste; Delete: clear; F2: rename\r\n"
+        "\r\n"
+        "Sliders\r\n"
+        "  Arrow keys: change by 1; Page Up / Page Down: larger steps; Home / End: minimum and maximum\r\n"
+        "  Delete: reset to the default\r\n";
+    wxDialog dlg(this, wxID_ANY, "Keyboard Shortcuts", wxDefaultPosition, wxDefaultSize,
+                 wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    auto* t = new wxTextCtrl(&dlg, wxID_ANY, text, wxDefaultPosition, dlg.FromDIP(wxSize(640, 420)),
+                             wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+    a11y::setName(t, "Keyboard shortcuts");
+    auto* s = new wxBoxSizer(wxVERTICAL);
+    s->Add(t, 1, wxEXPAND | wxALL, dlg.FromDIP(8));
+    s->Add(dlg.CreateStdDialogButtonSizer(wxOK), 0, wxEXPAND | wxALL, dlg.FromDIP(8));
+    dlg.SetSizerAndFit(s);
+    t->SetFocus();
+    t->SetInsertionPoint(0);
+    dlg.ShowModal();
 }
 
 // ------------------------------------------------------------------------------------

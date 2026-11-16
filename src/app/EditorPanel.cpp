@@ -5,6 +5,7 @@
 #include "Accessibility.h"
 #include "AllParamsGrid.h"
 #include "AppContext.h"
+#include "ContextHelp.h"
 
 using vy::ParamDef;
 using vy::ParamTable;
@@ -83,6 +84,23 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
     sizer->Add(book_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(4));
     SetSizer(sizer);
 
+    help::set(this, "Editor tab",
+              "Edits one Voyager sound: the front-panel settings and the Edit Mode settings stored in a preset. Get "
+              "panel reads the Voyager's current sound; Send panel sends this one to the Voyager's current preset "
+              "buffer, which is not saved in the Voyager's memory. With Live on, front-panel controls are sent as "
+              "MIDI controllers as you change them, and the other settings as a panel dump when you pause. The "
+              "Voyager needs MIDI in on and receive presets enabled.");
+    help::set(name_, "Preset name", "The preset's name, up to 24 characters (two lines of 12 on the Voyager's display).");
+    help::set(live_, "Live",
+              "When on, changes are sent to the Voyager as you make them: front-panel controls as MIDI controllers, "
+              "other settings and the name as a panel dump when you pause.");
+    help::set(follow_, "Follow preset changes",
+              "When on, and the Voyager changes preset (it sends a program change), the new sound is fetched into the "
+              "editor, unless the editor has unsaved changes.");
+    help::set(init, "Init", "Starts from the Voyager's initialization parameters (Appendix C of the manual).");
+    help::set(book_, "Editor sections",
+              "The editor's sections, one per part of the Voyager's panel and Edit Mode, and All parameters. Use Left "
+              "and Right to choose a section, or Ctrl and the section's number from anywhere, and Tab to move into it.");
     loadPreset(preset_, "Init", false);
 
     // Build parameter pages lazily, when they become visible.
