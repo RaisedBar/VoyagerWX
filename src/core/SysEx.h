@@ -96,5 +96,25 @@ BankDecode decodeBank(const Bytes& payload);  // the bytes between the command b
 
 std::string toHex(const Bytes& b, size_t maxBytes = 48);
 
+// Joins a SysEx message that arrives in pieces. On Windows each full input buffer (4 KB) is
+// passed on by itself, so a bank dump comes as a piece starting with F0, then pieces of data
+// bytes, the last ending with F7.
+class Assembler {
+public:
+    static constexpr size_t kMaxBytes = 1024 * 1024;  // a longer message is dropped
+
+    // Feeds one message as delivered by the driver. Returns the complete messages it yields.
+    // Channel and system messages that arrive in the middle of a SysEx message are passed on
+    // at once.
+    std::vector<Bytes> feed(Bytes piece);
+    bool assembling() const { return active_; }
+    size_t pendingBytes() const { return partial_.size(); }
+    void reset();
+
+private:
+    Bytes partial_;
+    bool active_ = false;
+};
+
 }  // namespace sysex
 }  // namespace vy

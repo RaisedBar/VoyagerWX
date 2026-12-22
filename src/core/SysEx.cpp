@@ -256,4 +256,40 @@ std::string toHex(const Bytes& b, size_t maxBytes) {
     return s;
 }
 
+std::vector<Bytes> Assembler::feed(Bytes piece) {
+    std::vector<Bytes> out;
+    if (piece.empty()) return out;
+    const uint8_t first = piece[0];
+    if (first == 0xF0) {
+        reset();  // a new message: an unfinished one before it is dropped
+        if (piece.back() == 0xF7) {
+            out.push_back(std::move(piece));
+        } else {
+            partial_ = std::move(piece);
+            active_ = true;
+        }
+        return out;
+    }
+    // More of the message being joined (the last piece may be only the F7).
+    if (active_ && (first < 0x80 || first == 0xF7)) {
+        if (partial_.size() + piece.size() > kMaxBytes) {
+            reset();
+            return out;
+        }
+        partial_.insert(partial_.end(), piece.begin(), piece.end());
+        if (partial_.back() == 0xF7) {
+            out.push_back(std::move(partial_));
+            reset();
+        }
+        return out;
+    }
+    out.push_back(std::move(piece));
+    return out;
+}
+
+void Assembler::reset() {
+    partial_.clear();
+    active_ = false;
+}
+
 }  // namespace vy::sysex

@@ -1,4 +1,6 @@
 // Minimal self-contained tests for VoyagerCore (no MIDI hardware needed).
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -11,6 +13,7 @@
 #include "Preset.h"
 #include "SysEx.h"
 #include "TransferQueue.h"
+#include "TransferReport.h"
 
 using namespace vy;
 
@@ -428,6 +431,110 @@ static void testPorts() {
     CHECK(pairs.size() == 2 && pairs[1].input == "UM-ONE 0" && pairs[1].output == "UM-ONE 1");
 }
 
+static void testSentAndKeepAlive() {
+    // onSent: only for a job that went out, not one that failed or was cancelled.
+    bool portOpen = true;
+    TransferQueue q([&](const Bytes&) { return portOpen; });
+    int sent = 0, ended = 0;
+    TransferJob w;
+    w.message = sysex::presetDump(0, 1, Preset().data());
+    w.gapMs = 300;
+    w.onSent = [&] { ++sent; };
+    w.onDone = [&](const sysex::Message*) { ++ended; };
+    q.add(w);
+    q.add(w);
+    q.tick(0);
+    CHECK(sent == 1 && ended == 1);
+    q.cancelAll();
+    CHECK(sent == 1 && ended == 2);
+    portOpen = false;
+    q.add(w);
+    q.tick(1000);
+    CHECK(sent == 1 && ended == 3);
+    portOpen = true;
+    // A piece of a long reply restarts the timeout.
+    bool timedOut = false;
+    TransferJob j;
+    j.message = sysex::requestAllPresets(0);
+    j.expect = sysex::Kind::BankDump;
+    j.timeoutMs = 1000;
+    j.retries = 0;
+    j.onDone = [&](const sysex::Message* m) { timedOut = !m; };
+    q.add(j);
+    q.tick(2000);
+    q.keepAlive(2900);
+    q.tick(3500);
+    CHECK(q.busy() && !timedOut);
+    q.tick(3901);
+    CHECK(!q.busy() && timedOut);
+}
+
+static void testAssembler() {
+    sysex::Assembler a;
+    auto out = a.feed({0xF0, 1, 2, 0xF7});
+    CHECK(out.size() == 1 && out[0] == Bytes({0xF0, 1, 2, 0xF7}) && !a.assembling());
+    // A dump in 4 KB pieces, with a controller in the middle passed on at once.
+    Bytes whole = {0xF0, 0x04, 0x01, 0x00, 0x01};
+    for (int i = 0; i < 18720; ++i) whole.push_back(static_cast<uint8_t>(i % 128));
+    whole.push_back(0xF7);
+    std::vector<Bytes> got;
+    for (size_t at = 0; at < whole.size(); at += 4096) {
+        const auto from = whole.begin() + static_cast<std::ptrdiff_t>(at);
+        const auto to = whole.begin() + static_cast<std::ptrdiff_t>(std::min(at + 4096, whole.size()));
+        for (auto& m : a.feed(Bytes(from, to))) got.push_back(m);
+        if (at == 4096) {
+            CHECK(a.assembling() && a.pendingBytes() == 8192);
+            out = a.feed({0xB0, 1, 64});
+            CHECK(out.size() == 1 && out[0] == Bytes({0xB0, 1, 64}));
+        }
+    }
+    CHECK(got.size() == 1 && got[0] == whole);
+    CHECK(!a.assembling());
+    // The last piece is only the F7.
+    CHECK(a.feed({0xF0, 1, 2}).empty());
+    out = a.feed({0xF7});
+    CHECK(out.size() == 1 && out[0] == Bytes({0xF0, 1, 2, 0xF7}));
+    // A new F0 drops an unfinished message.
+    a.feed({0xF0, 1, 2});
+    out = a.feed({0xF0, 9, 0xF7});
+    CHECK(out.size() == 1 && out[0] == Bytes({0xF0, 9, 0xF7}));
+}
+
+static void testTransferReport() {
+    using K = TransferReport::Kind;
+    auto has = [](const std::string& s, const char* part) { return s.find(part) != std::string::npos; };
+    TransferReport r;
+    CHECK(!r.active());
+    r.begin(K::Fetch, 1, false);
+    r.done = 1;
+    CHECK(!r.problem() && r.text() == "Transfer complete: fetched 1 preset.");
+    r.begin(K::Fetch, 8, false);
+    r.done = 1;
+    r.noReply = {"A001", "A002", "A003", "A004", "A005", "A006", "A007"};
+    CHECK(r.problem());
+    CHECK(has(r.text(), "Fetched 1 of 8 presets. No reply for A001, A002, A003, A004, A005 and 2 more."));
+    CHECK(has(r.text(), "RECEIVE PRESETS"));
+    r.begin(K::WriteVerified, 2, false);
+    CHECK(r.noReply.empty() && r.done == 0);
+    r.done = 1;
+    r.different = {"B010"};
+    CHECK(has(r.text(), "Verified 1 of 2 presets.") && has(r.text(), "Different when read back: B010."));
+    CHECK(!has(r.text(), "cables"));  // the connection worked
+    r.begin(K::WriteUnverified, 3, false);
+    r.done = 3;
+    CHECK(r.text() == "Sent 3 presets to the Voyager, not verified.");
+    r.begin(K::Fetch, 10, false);
+    r.done = 4;
+    r.cancelled = true;
+    CHECK(!r.problem() && r.text() == "Transfers cancelled: 4 of 10 done.");
+    // Added to transfers still running: reported together.
+    r.begin(K::Fetch, 2, false);
+    r.begin(K::WriteVerified, 3, true);
+    CHECK(r.kind == K::Mixed && r.total == 5);
+    r.done = 5;
+    CHECK(r.text() == "Transfer complete: 5 of 5 done.");
+}
+
 int main() {
     testParamTable();
     testValues();
@@ -437,6 +544,9 @@ int main() {
     testCcParser();
     testLibrary();
     testTransferQueue();
+    testSentAndKeepAlive();
+    testAssembler();
+    testTransferReport();
     testConnection();
     testPorts();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

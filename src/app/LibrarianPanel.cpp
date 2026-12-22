@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 
 #include "Accessibility.h"
 #include "AppContext.h"
@@ -232,7 +233,8 @@ bool LibrarianPanel::openLibrary(const wxString& path) {
     path_ = path;
     dirty_ = false;
     refreshList();
-    ctx_.logLine(wxString::Format("Loaded %d presets from %s", r.presets, path));
+    ctx_.announceStatus(wxString::Format("Opened %s: %d %s.", wxFileName(path).GetFullName(), r.presets,
+                                         r.presets == 1 ? "preset" : "presets"), false);
     if (!r.bankInfo.empty()) ctx_.logLine("Bank dump: " + U8(r.bankInfo));
     return true;
 }
@@ -247,7 +249,9 @@ bool LibrarianPanel::saveLibrary(const wxString& path) {
     path_ = path;
     dirty_ = false;
     refreshList();
-    ctx_.logLine(wxString::Format("Saved %d presets to %s", lib_.filledCount(), path));
+    ctx_.announceStatus(wxString::Format("Saved %d %s to %s.", lib_.filledCount(),
+                                         lib_.filledCount() == 1 ? "preset" : "presets", wxFileName(path).GetFullName()),
+                        false);
     return true;
 }
 
@@ -279,7 +283,9 @@ bool LibrarianPanel::importIntoBank(const wxString& path) {
         return false;
     for (int i : found) lib_.setPreset(vy::Library::slotIndex(bank, vy::Library::programOf(i)), scratch.slot(i).preset, true);
     markDirty();
-    ctx_.logLine(wxString::Format("Imported %zu presets into %s from %s", found.size(), bankName(bank), path));
+    ctx_.announceStatus(wxString::Format("Imported %zu %s into %s from %s.", found.size(),
+                                         found.size() == 1 ? "preset" : "presets", bankName(bank),
+                                         wxFileName(path).GetFullName()), false);
     return true;
 }
 
@@ -295,7 +301,9 @@ bool LibrarianPanel::exportBank(const wxString& path) {
         wxMessageBox(U8(err), "Export bank", wxOK | wxICON_ERROR, this);
         return false;
     }
-    ctx_.logLine(wxString::Format("Exported %d presets of %s to %s", lib_.filledCount(bank), bankName(bank), path));
+    ctx_.announceStatus(wxString::Format("Exported %d %s of %s to %s.", lib_.filledCount(bank),
+                                         lib_.filledCount(bank) == 1 ? "preset" : "presets", bankName(bank),
+                                         wxFileName(path).GetFullName()), false);
     return true;
 }
 
@@ -333,8 +341,18 @@ void LibrarianPanel::onBankReceived(const vy::sysex::Message& msg) {
 }
 
 // ------------------------------------------------------------------------------------
+bool LibrarianPanel::checkPorts(bool needInput) {
+    const bool out = ctx_.midi.outputOpen(), in = ctx_.midi.inputOpen() || !needInput;
+    if (out && in) return true;
+    ctx_.announceStatus(wxString::Format("The MIDI %s not open, so nothing was sent. Choose the Voyager's ports in MIDI, "
+                                         "Settings (Ctrl+M).",
+                                         !out && !in ? "input and output are" : !out ? "output is" : "input is"),
+                        true);
+    return false;
+}
+
+// Called after the jobs are queued: with an empty queue, updateProgress() would finish at once.
 void LibrarianPanel::startProgress() {
-    ctx_.queue.resetCounters();
     cancel_->Enable();
     if (!progressTimer_.IsRunning()) progressTimer_.Start(100);
     updateProgress();
@@ -348,17 +366,29 @@ void LibrarianPanel::updateProgress() {
     if (q.busy()) {
         progressText_->SetLabel(wxString::Format("%d / %d  %s", done, total, U8(q.currentDescription())));
     } else {
-        progressText_->SetLabel(total ? wxString::Format("Done: %d ok, %d failed", q.completed(), q.failed())
-                                      : wxString("Idle"));
-        cancel_->Disable();
         progressTimer_.Stop();
+        if (report_.active())
+            progressText_->SetLabel(wxString::Format("Done: %d of %d", report_.done, report_.total));
+        // A disabled button loses the focus: move it to the list first.
+        if (cancel_->HasFocus()) list_->control()->SetFocus();
+        cancel_->Disable();
         refreshList();
+        const vy::TransferReport r = report_;
+        report_ = {};
+        // A bank dump that arrived is announced once it is in the library (fetchBankDump).
+        if (r.active() && (r.kind != vy::TransferReport::Kind::BankDump || r.cancelled || r.problem()))
+            ctx_.announceStatus(U8(r.text()), r.problem());
     }
 }
 
-void LibrarianPanel::cancelTransfers() {
+bool LibrarianPanel::cancelTransfers() {
+    if (!report_.active()) return false;
+    // Set first: the jobs' callbacks then leave the presets not reached as they are. If the last
+    // job has just finished, the normal result is reported.
+    report_.cancelled = ctx_.queue.busy() && report_.done < report_.total;
     ctx_.queue.cancelAll();
     updateProgress();
+    return true;
 }
 
 void LibrarianPanel::queueBankSelect(int bank, int program) {
@@ -384,8 +414,13 @@ static std::map<int, std::vector<int>> byBank(const std::vector<int>& slots) {
 }
 
 void LibrarianPanel::fetchPresets(const std::vector<int>& slots) {
-    if (slots.empty()) return;
-    startProgress();
+    if (slots.empty()) {
+        ctx_.announceStatus("Select one or more presets in the list first.", true);
+        return;
+    }
+    if (!checkPorts(true)) return;
+    if (!ctx_.queue.busy()) ctx_.queue.resetCounters();
+    report_.begin(vy::TransferReport::Kind::Fetch, static_cast<int>(slots.size()), ctx_.queue.busy());
     for (const auto& [bank, list] : byBank(slots)) {
         queueBankSelect(bank, vy::Library::programOf(list.front()));
         for (int slot : list) {
@@ -398,15 +433,19 @@ void LibrarianPanel::fetchPresets(const std::vector<int>& slots) {
             j.description = "Fetch " + vy::Library::slotLabel(slot);
             j.onDone = [this, slot](const vy::sysex::Message* m) {
                 if (!m) {
+                    if (report_.cancelled) return;
+                    report_.noReply.push_back(vy::Library::slotLabel(slot));
                     ctx_.logLine("! No reply for preset " + U8(vy::Library::slotLabel(slot)));
                     return;
                 }
                 lib_.setPreset(slot, vy::Preset::fromData(m->data), false);
                 dirty_ = true;
+                ++report_.done;
             };
             ctx_.queue.add(std::move(j));
         }
     }
+    startProgress();
 }
 
 void LibrarianPanel::fetchBankDump() {
@@ -416,19 +455,22 @@ void LibrarianPanel::fetchBankDump() {
                      wxOK | wxICON_INFORMATION, this);
         return;
     }
-    startProgress();
+    if (!checkPorts(true)) return;
+    if (!ctx_.queue.busy()) ctx_.queue.resetCounters();
+    report_.begin(vy::TransferReport::Kind::BankDump, 1, ctx_.queue.busy());
     queueBankSelect(bank, 0);
     vy::TransferJob j;
     j.message = vy::sysex::requestAllPresets(ctx_.deviceId);
     j.expect = vy::sysex::Kind::BankDump;
-    j.timeoutMs = 20000;  // about 18.7 KB: 6 seconds over 5-pin MIDI
+    j.timeoutMs = 20000;  // about 18.7 KB: 6 seconds over 5-pin MIDI (restarted by every piece)
     j.retries = 0;
     j.description = "Fetch " + bankName(bank).utf8_string() + " (bank dump)";
     j.onDone = [this, bank](const vy::sysex::Message* m) {
         if (!m) {
-            ctx_.logLine("! No bank dump received (timeout)");
+            if (!report_.cancelled) ctx_.logLine("! No bank dump received (timeout)");
             return;
         }
+        ++report_.done;
         ctx_.logLine("Bank dump: " + U8(m->bankInfo));
         // Ask outside the transfer queue's callback (the queue keeps running during a dialog).
         if (!m->bankDecoded) {
@@ -437,9 +479,16 @@ void LibrarianPanel::fetchBankDump() {
             });
             return;
         }
-        CallAfter([this, bank, presets = m->bankPresets] { fillBank(bank, presets, "Bank dump received"); });
+        CallAfter([this, bank, presets = m->bankPresets] {
+            if (fillBank(bank, presets, "Bank dump received"))
+                ctx_.announceStatus(wxString::Format("Transfer complete: fetched 128 presets into %s.", bankName(bank)),
+                                    false);
+            else
+                ctx_.announceStatus("The bank dump was not used; the library is unchanged.", false);
+        });
     };
     ctx_.queue.add(std::move(j));
+    startProgress();
 }
 
 void LibrarianPanel::sendPresets(const std::vector<int>& slots) {
@@ -450,6 +499,7 @@ void LibrarianPanel::sendPresets(const std::vector<int>& slots) {
         wxMessageBox("Select one or more slots that contain a preset.", "Send to synth", wxOK | wxICON_INFORMATION, this);
         return;
     }
+    if (!checkPorts(verify_->GetValue())) return;
     wxString msg = wxString::Format(
         "Write %zu preset(s) into the Voyager's memory?\n\nThis overwrites the presets stored in the same "
         "locations on the Voyager (e.g. %s).",
@@ -457,8 +507,10 @@ void LibrarianPanel::sendPresets(const std::vector<int>& slots) {
     if (!selectBank_->GetValue())
         msg += "\n\nThe Voyager writes into its current bank: select the right bank on the Voyager first.";
     if (wxMessageBox(msg, "Send to synth", wxYES_NO | wxICON_WARNING, this) != wxYES) return;
-    startProgress();
     const bool verify = verify_->GetValue();
+    if (!ctx_.queue.busy()) ctx_.queue.resetCounters();
+    report_.begin(verify ? vy::TransferReport::Kind::WriteVerified : vy::TransferReport::Kind::WriteUnverified,
+                  static_cast<int>(filled.size()), ctx_.queue.busy());
     for (const auto& [bank, list] : byBank(filled)) {
         queueBankSelect(bank, vy::Library::programOf(list.front()));
         for (int slot : list) {
@@ -467,7 +519,18 @@ void LibrarianPanel::sendPresets(const std::vector<int>& slots) {
             w.message = vy::sysex::presetDump(ctx_.deviceId, prog, lib_.slot(slot).preset.data());
             w.description = "Write " + vy::Library::slotLabel(slot);
             w.gapMs = 300;  // no acknowledgement: give the Voyager time to store it
-            if (!verify) w.onDone = [this, slot](const vy::sysex::Message*) { lib_.slot(slot).modified = false; };
+            if (!verify) {
+                // onDone alone cannot tell a sent preset from a cancelled one.
+                auto sent = std::make_shared<bool>(false);
+                w.onSent = [this, slot, sent] {
+                    *sent = true;
+                    lib_.slot(slot).modified = false;
+                    ++report_.done;
+                };
+                w.onDone = [this, slot, sent](const vy::sysex::Message*) {
+                    if (!*sent && !report_.cancelled) report_.notSent.push_back(vy::Library::slotLabel(slot));
+                };
+            }
             ctx_.queue.add(std::move(w));
             if (!verify) continue;
             vy::TransferJob r;
@@ -479,36 +542,52 @@ void LibrarianPanel::sendPresets(const std::vector<int>& slots) {
             r.onDone = [this, slot](const vy::sysex::Message* m) {
                 const wxString label = U8(vy::Library::slotLabel(slot));
                 if (!m) {
+                    if (report_.cancelled) return;
+                    report_.noReply.push_back(vy::Library::slotLabel(slot));
                     ctx_.logLine("! " + label + ": no reply when reading the preset back");
                 } else if (!sameSound(vy::Preset::fromData(m->data), lib_.slot(slot).preset)) {
+                    report_.different.push_back(vy::Library::slotLabel(slot));
                     ctx_.logLine("! " + label + ": the preset read back differs from the one written");
                 } else {
                     lib_.slot(slot).modified = false;
+                    ++report_.done;
                     ctx_.logLine(label + " written and verified");
                 }
             };
             ctx_.queue.add(std::move(r));
         }
     }
+    startProgress();
 }
 
 void LibrarianPanel::audition() {
     auto sel = selectedSlots();
-    if (sel.empty() || !lib_.slot(sel.front()).hasData) return;
+    if (sel.empty() || !lib_.slot(sel.front()).hasData) {
+        ctx_.announceStatus("Select a slot that contains a preset first.", true);
+        return;
+    }
+    if (!checkPorts(false)) return;
     vy::TransferJob j;
     j.message = vy::sysex::panelDump(ctx_.deviceId, lib_.slot(sel.front()).preset.data());
     j.description = "Audition " + vy::Library::slotLabel(sel.front());
     j.gapMs = 100;
+    j.onSent = [this, label = U8(vy::Library::slotLabel(sel.front()))] {
+        ctx_.announceStatus(label + " sent to the Voyager's panel.", false);
+    };
     ctx_.queue.add(std::move(j));
 }
 
 void LibrarianPanel::recallOnSynth() {
     auto sel = selectedSlots();
-    if (sel.empty() || !ctx_.midi.outputOpen()) return;
+    if (sel.empty()) {
+        ctx_.announceStatus("Select a preset in the list first.", true);
+        return;
+    }
+    if (!checkPorts(false)) return;
     int slot = sel.front();
     ctx_.sendChannel(ctx_.bankSelectMessage(vy::Library::bankOf(slot)));
     ctx_.sendChannel(ctx_.programChangeMessage(vy::Library::programOf(slot)));
-    ctx_.logLine("Bank select and program change: " + U8(vy::Library::slotLabel(slot)));
+    ctx_.announceStatus("Bank select and program change sent for " + U8(vy::Library::slotLabel(slot)) + ".", false);
 }
 
 void LibrarianPanel::loadIntoEditor() {

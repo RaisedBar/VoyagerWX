@@ -21,7 +21,9 @@ struct TransferJob {
     int retries = 1;
     int gapMs = 0;  // wait this long after the job finishes before sending the next one
     std::string description;
-    // Called with the reply (or nullptr on timeout/cancel).
+    // Called when a job that expects no reply has been sent (not when it is cancelled or fails).
+    std::function<void()> onSent;
+    // Called with the reply (or nullptr on timeout/cancel, or when no reply is expected).
     std::function<void(const sysex::Message*)> onDone;
 };
 
@@ -37,6 +39,10 @@ public:
     // Call periodically (e.g. every 20-50 ms).
     void tick(int64_t nowMs);
     void cancelAll();
+    // Part of a long reply has arrived: the current job's timeout starts again.
+    void keepAlive(int64_t nowMs) {
+        if (active_) sentAt_ = nowMs;
+    }
 
     bool busy() const { return active_ || !pending_.empty(); }
     int completed() const { return completed_; }

@@ -18,7 +18,7 @@
 //     <Channel>1</Channel>                 <!-- 1-16 -->
 //     <DeviceId>0</DeviceId>               <!-- SysEx device ID 0-127 -->
 //   </MidiConnection>
-//   <Announcements debounceSeconds="0.05"/>  <!-- optional; 0 to 5 seconds -->
+//   <Announcements debounceSeconds="0.4"/>  <!-- optional; 0 to 5 seconds -->
 //   <ConnectionCheck heartbeatSeconds="30"/> <!-- optional; 0 (off) to 3600 seconds -->
 // </VoyagerEditor>
 

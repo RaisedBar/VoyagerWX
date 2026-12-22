@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Library.h"
+#include "TransferReport.h"
 
 struct AppContext;
 class EditorPanel;
@@ -16,7 +17,6 @@ public:
     LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& editor);
 
     vy::Library& library() { return lib_; }
-    // Focus the slot list (when switching to the librarian with a shortcut).
     wxWindow* listControl() const;  // the control to focus when the tab is first shown
     bool dirty() const { return dirty_; }
     const wxString& filePath() const { return path_; }
@@ -36,6 +36,8 @@ public:
     void onPresetReceived(const vy::sysex::Message& msg);
     void onBankReceived(const vy::sysex::Message& msg);
     void refreshList();
+    // Stops the librarian's transfers and says how many were done. False if none are running.
+    bool cancelTransfers();
 
 private:
     std::vector<int> selectedSlots() const;
@@ -55,8 +57,8 @@ private:
     void copy();
     void paste();
     void recallOnSynth();
-    void cancelTransfers();
-    void startProgress();
+    bool checkPorts(bool needInput);  // false (and says why) if a needed MIDI port is not open
+    void startProgress();  // call after queuing the jobs
     void updateProgress();
     void markDirty();
     bool fillBank(int bank, const std::vector<vy::Bytes>& presets, const wxString& what);
@@ -77,4 +79,5 @@ private:
     wxStaticText* progressText_ = nullptr;
     wxButton* cancel_ = nullptr;
     wxTimer progressTimer_;
+    vy::TransferReport report_;  // the transfers running, announced when they finish
 };

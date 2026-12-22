@@ -42,6 +42,7 @@ add_library(VoyagerCore STATIC
     src/core/SysEx.cpp         src/core/SysEx.h
     src/core/Library.cpp       src/core/Library.h
     src/core/TransferQueue.cpp src/core/TransferQueue.h
+    src/core/TransferReport.cpp src/core/TransferReport.h
     src/core/MidiIO.cpp        src/core/MidiIO.h
     src/core/Connection.cpp    src/core/Connection.h
     src/core/PortMatch.cpp     src/core/PortMatch.h

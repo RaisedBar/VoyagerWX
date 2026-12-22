@@ -46,8 +46,10 @@ bool MidiIO::openInput(const std::string& portName, std::string& error) {
             error = "MIDI input port not found: " + portName;
             return false;
         }
-        // Large buffers: an "all presets" bank dump is one SysEx message of about 18.7 KB.
-        in->setBufferSize(65536, 8);
+        // Small buffers: on Windows each full buffer is passed on as a piece, and each piece
+        // restarts the transfer timeout, so a bank dump (one message of about 18.7 KB, 6 seconds
+        // over 5-pin MIDI) is seen to be arriving. 256 KB in all.
+        in->setBufferSize(4096, 64);
         in->ignoreTypes(false, true, true);  // receive SysEx, ignore timing and active sense
         in->setCallback(&MidiIO::rtCallback, this);
         in->openPort(static_cast<unsigned>(idx), "Voyager Editor In");
@@ -91,6 +93,8 @@ void MidiIO::closeInput() {
         in_.reset();
     }
     inName_.clear();
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    assembler_.reset();
 }
 
 void MidiIO::closeOutput() {
@@ -137,7 +141,14 @@ void MidiIO::rtCallback(double, std::vector<unsigned char>* msg, void* user) {
     auto* self = static_cast<MidiIO*>(user);
     if (!msg || msg->empty()) return;
     std::lock_guard<std::mutex> lock(self->cbMutex_);
-    if (self->receive_) self->receive_(Bytes(msg->begin(), msg->end()));
+    for (Bytes& m : self->assembler_.feed(Bytes(msg->begin(), msg->end())))
+        if (self->receive_) self->receive_(std::move(m));
+    if (self->assembler_.assembling() && self->progress_) self->progress_();
+}
+
+void MidiIO::setProgressCallback(ProgressFn fn) {
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    progress_ = std::move(fn);
 }
 
 }  // namespace vy

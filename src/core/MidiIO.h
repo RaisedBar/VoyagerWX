@@ -18,6 +18,8 @@ class MidiIO {
 public:
     // Called on RtMidi's thread with each complete incoming message.
     using ReceiveFn = std::function<void(Bytes)>;
+    // Called on RtMidi's thread when part of a long SysEx message has arrived.
+    using ProgressFn = std::function<void()>;
 
     MidiIO();
     ~MidiIO();
@@ -38,6 +40,7 @@ public:
     const std::string& outputName() const { return outName_; }
 
     void setReceiveCallback(ReceiveFn fn);
+    void setProgressCallback(ProgressFn fn);
     bool send(const Bytes& msg);
     const std::string& lastError() const { return lastError_; }
 
@@ -49,6 +52,8 @@ private:
     std::string inName_, outName_;
     std::mutex cbMutex_;
     ReceiveFn receive_;
+    ProgressFn progress_;
+    sysex::Assembler assembler_;
     std::mutex outMutex_;
     std::string lastError_;
 };

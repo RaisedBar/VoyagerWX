@@ -55,6 +55,7 @@ void TransferQueue::startNext(int64_t nowMs) {
             current_ = TransferJob{};
             ++completed_;
             holdUntil_ = nowMs + done.gapMs;
+            if (done.onSent) done.onSent();
             if (done.onDone) done.onDone(nullptr);
             continue;
         }

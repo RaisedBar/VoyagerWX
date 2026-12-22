@@ -64,6 +64,7 @@
     <ClCompile Include="SysEx.cpp" />
     <ClCompile Include="Library.cpp" />
     <ClCompile Include="TransferQueue.cpp" />
+    <ClCompile Include="TransferReport.cpp" />
     <ClCompile Include="MidiIO.cpp" />
     <ClCompile Include="Connection.cpp" />
     <ClCompile Include="PortMatch.cpp" />
@@ -74,6 +75,7 @@
     <ClInclude Include="SysEx.h" />
     <ClInclude Include="Library.h" />
     <ClInclude Include="TransferQueue.h" />
+    <ClInclude Include="TransferReport.h" />
     <ClInclude Include="MidiIO.h" />
     <ClInclude Include="Connection.h" />
     <ClInclude Include="PortMatch.h" />

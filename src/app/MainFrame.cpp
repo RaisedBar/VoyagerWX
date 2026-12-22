@@ -44,6 +44,7 @@ MainFrame::MainFrame()
     : wxFrame(nullptr, wxID_ANY, kTitle, wxDefaultPosition, wxSize(1200, 820)), timer_(this) {
     SetSize(FromDIP(wxSize(1200, 820)));
     ctx_.log = [this](const wxString& s) { appendLog(s); };
+    ctx_.status = [this](const wxString& message, bool problem) { announceStatus(message, problem); };
     ctx_.announceChange = [this](const wxString& key, const wxString& text) { announcer_.post(key, text); };
 
     splitter_ = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH);
@@ -80,6 +81,15 @@ MainFrame::MainFrame()
         // RtMidi thread -> GUI thread.
         CallAfter([this, msg = std::move(b)]() mutable { onMidiIn(std::move(msg)); });
     });
+    // A bank dump arrives in pieces, slowly: each piece restarts the transfer's timeout.
+    ctx_.midi.setProgressCallback([this] {
+        CallAfter([this] {
+            if (closing_) return;
+            const int64_t now = AppContext::now();
+            ctx_.queue.keepAlive(now);
+            conn_.onTraffic(now);  // the synth is busy sending, not gone
+        });
+    });
 
     loadSettings();
     if (firstRun_)
@@ -96,6 +106,7 @@ MainFrame::MainFrame()
 MainFrame::~MainFrame() {
     timer_.Stop();
     ctx_.midi.setReceiveCallback(nullptr);
+    ctx_.midi.setProgressCallback(nullptr);
     ctx_.midi.closeInput();
     ctx_.midi.closeOutput();
 }
@@ -170,8 +181,10 @@ void MainFrame::buildMenu() {
          ID_ShowPage8);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { book_->showPage(1); }, ID_ShowLibrarian);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
+        if (librarian_->cancelTransfers()) return;  // says how many were done
+        if (!ctx_.queue.busy()) return;
         ctx_.queue.cancelAll();
-        appendLog("Transfers cancelled");
+        announceStatus("Transfers cancelled.", false);
     }, ID_CancelTransfers);
     Bind(wxEVT_MENU, [this](wxCommandEvent& e) {
         if (e.IsChecked() && !splitter_->IsSplit())
@@ -318,6 +331,7 @@ void MainFrame::saveSettings() {
 }
 
 void MainFrame::applyMidiSettings(bool showErrors) {
+    librarian_->cancelTransfers();
     ctx_.queue.cancelAll();
     ctx_.channel = settings_.channel;
     ctx_.deviceId = static_cast<uint8_t>(settings_.deviceId);
@@ -672,5 +686,6 @@ void MainFrame::onClose(wxCloseEvent& e) {
     timer_.Stop();
     ctx_.queue.cancelAll();
     ctx_.midi.setReceiveCallback(nullptr);
+    ctx_.midi.setProgressCallback(nullptr);
     Destroy();
 }

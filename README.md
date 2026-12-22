@@ -95,7 +95,7 @@ app*), after replacing the placeholder bundle identifier `com.example.voyager-ed
 
 | Project | Contents |
 |---|---|
-| `src/core` (`VoyagerCore`, static lib, no GUI) | `Params` - every field of a Voyager sound: bit position in the dump, value list, default (Appendix C), MIDI CC; `Preset` - the 125-byte sound kept as received, so unknown bits round-trip; `CcParser` - 14-bit CC pairs from the synth; `SysEx` - message builders / parser, the bit-stream packing and the bank dump decoder; `Library` - 7 x 128 slots with `.syx` load/save; `TransferQueue` - sequential request / reply engine with timeouts, retries and pauses; `MidiIO` - RtMidi wrapper; `Connection` - connection monitor; `PortMatch` - port names |
+| `src/core` (`VoyagerCore`, static lib, no GUI) | `Params` - every field of a Voyager sound: bit position in the dump, value list, default (Appendix C), MIDI CC; `Preset` - the 125-byte sound kept as received, so unknown bits round-trip; `CcParser` - 14-bit CC pairs from the synth; `SysEx` - message builders / parser, the bit-stream packing and the bank dump decoder; `Library` - 7 x 128 slots with `.syx` load/save; `TransferQueue` - sequential request / reply engine with timeouts, retries and pauses; `TransferReport` - results of a group of transfers in words; `MidiIO` - RtMidi wrapper; `Connection` - connection monitor; `PortMatch` - port names |
 | `src/app` (`VoyagerEditor`, wxWidgets) | Main frame, editor, librarian, MIDI settings, log. `TableView` - list control that is native on each OS; `Accessibility_*` - per-OS accessible names (shared with the 3rd Wave Editor) |
 | `tests` (`VoyagerTests`, console) | Protocol and model tests that need no hardware |
 
@@ -199,7 +199,7 @@ whenever the ports change.
     <DeviceId>0</DeviceId>
   </MidiConnection>
   <!-- Seconds to wait after the last CC / program change / SysEx message from the synth before announcing the change (0 to 5). -->
-  <Announcements debounceSeconds="0.05"/>
+  <Announcements debounceSeconds="0.4"/>
   <!-- Seconds between connection checks while connected (0 = none, up to 3600). Each check asks the Voyager for its panel. -->
   <ConnectionCheck heartbeatSeconds="30"/>
 </VoyagerEditor>
@@ -227,7 +227,7 @@ on Windows, preferences file on macOS).
   name, e.g. "Panel sound received: Tasty Moog Bass". Replies to the editor's own requests are
   not announced.
 
-Messages are debounced as in the 3rd Wave Editor (0.05 s by default, `settings.xml`): turning a
+Messages are debounced as in the 3rd Wave Editor (0.4 s by default, `settings.xml`): turning a
 knob announces only where it stopped; bursts of more than four changes are summarised. Only
 messages on the editor's MIDI channel are used.
 
@@ -303,6 +303,10 @@ and labels with Alt-key mnemonics placed directly before their controls.
   and writes only reach the Voyager's *current* bank, so before each bank's transfers the editor
   sends Bank Select and a Program Change to the first preset involved. This changes what the
   Voyager is playing. Without it, select the bank on the Voyager yourself.
+- **Results are spoken** and shown in the status bar and log: how many presets were fetched or
+  written, which had no reply or read back differently and what to check, cancellation, and
+  opening, saving, importing and exporting files. A closed MIDI port is reported before anything
+  is sent. The wording is in `src/core/TransferReport.cpp`.
 - **Audition** sends a slot as a panel dump (heard, not stored). **Recall on synth** selects
   the location with Bank Select + Program Change. **Edit** (Enter) loads a slot into the editor
   and the Voyager's panel. **Store editor here**, **Rename** (F2), **Copy / Paste**

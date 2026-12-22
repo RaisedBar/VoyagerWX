@@ -35,6 +35,12 @@ struct AppContext {
     // replaces the waiting one).
     std::function<void(const wxString& key, const wxString& text)> announceChange;
 
+    // Speak a message and show it in the status bar and log ('problem' marks it in the log).
+    std::function<void(const wxString&, bool problem)> status;
+    void announceStatus(const wxString& message, bool problem) const {
+        if (status) status(message, problem);
+    }
+
     void postAnnouncement(const wxString& key, const wxString& text) const {
         if (announceChange) announceChange(key, text);
     }

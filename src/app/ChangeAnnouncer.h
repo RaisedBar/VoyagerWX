@@ -28,6 +28,6 @@ private:
 
     wxWindow* source_;
     wxTimer timer_;
-    int delayMs_ = 50;
+    int delayMs_ = 400;
     std::vector<std::pair<wxString, wxString>> pending_;  // key, text (in order of first change)
 };

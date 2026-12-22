@@ -26,7 +26,7 @@ struct SavedConnection {
 // Options kept in the same file, which users may edit by hand.
 struct AppOptions {
     // Seconds to wait after the last parameter message from the synth before announcing it.
-    double announceDebounceSeconds = 0.05;
+    double announceDebounceSeconds = 0.4;
     static constexpr double kMaxDebounceSeconds = 5.0;
     // Seconds between connection checks while connected; 0 = no routine checks.
     int heartbeatSeconds = 30;
