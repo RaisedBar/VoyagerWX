@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "AccessibleNotebook.h"
+#include "EditHistory.h"
 #include "ParamControls.h"
 #include "Preset.h"
 #include "SysEx.h"
@@ -20,14 +21,25 @@ public:
 
     // Replace the edited sound. 'origin' is shown to the user (e.g. "Library C005").
     void loadPreset(const vy::Preset& p, const wxString& origin, bool sendToSynth);
-    vy::Preset preset() const { return preset_; }
+    // The edited sound (also while Compare shows the original).
+    vy::Preset preset() const { return comparing_ ? edited_ : preset_; }
     wxString origin() const { return origin_; }
 
     bool dirty() const { return dirty_; }
-    void setClean() {
-        dirty_ = false;
-        updateTitle();
-    }
+    // The sound was stored: it becomes the original that Compare shows.
+    void setClean();
+
+    // Undo and redo (Ctrl+Z, Ctrl+Y) of changes to the sound, made in the editor or with the
+    // synth's own controls. Each says what it changed back.
+    void undo();
+    void redo();
+    // Menu labels such as "Undo Filter, Cutoff".
+    wxString undoLabel() const;
+    wxString redoLabel() const;
+    // Compare (F6): show the original sound (as loaded, or as last stored) instead of the
+    // edited one, and back. With Live on, the synth plays what is shown.
+    void toggleCompare();
+    bool comparing() const { return comparing_; }
 
     void requestPanel();
     void sendPanel();
@@ -61,6 +73,15 @@ private:
     void updateTitle();
     void buildVisiblePages();
     void schedulePanelDump();
+    void queuePanelDump();  // send the sound shown now
+    void showName();
+    // Shows 'p' and, with Live on, sends what differs from the sound shown before.
+    void showPreset(const vy::Preset& p);
+    // "Filter, Cutoff, 64" for one change ('withValue': its value in 'to'), or "3 changes".
+    static wxString describeChange(const vy::Preset& from, const vy::Preset& to, bool withValue);
+    // While comparing: says that edits must wait, and returns true.
+    bool blockWhileComparing();
+    void leaveCompare(const wxString& message);
     void announceCc(const vy::ParamDef* def, int value, int cc, int ccValue);
 
     AppContext& ctx_;
@@ -68,6 +89,10 @@ private:
     PresetModel model_{*this};
     wxString origin_ = "Init";
     bool dirty_ = false;
+    vy::EditHistory history_;
+    vy::Preset original_;  // as loaded or last stored, shown by Compare
+    vy::Preset edited_;    // the edited sound while Compare shows the original
+    bool comparing_ = false;
 
     wxTextCtrl* name_ = nullptr;
     wxStaticText* originText_ = nullptr;

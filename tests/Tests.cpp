@@ -7,6 +7,7 @@
 #include <string>
 
 #include "Connection.h"
+#include "EditHistory.h"
 #include "Library.h"
 #include "Params.h"
 #include "PortMatch.h"
@@ -535,6 +536,62 @@ static void testTransferReport() {
     CHECK(r.text() == "Transfer complete: 5 of 5 done.");
 }
 
+static void testEditHistory() {
+    auto with = [](Preset p, P id, int v) {
+        p.set(id, v);
+        return p;
+    };
+    const Preset a = Preset::makeInit();
+    const Preset b = with(a, P::FilterAttack, 1000), c = with(b, P::FilterAttack, 2000);
+    const Preset d = with(c, P::VolumeDecay, 3000);
+    CHECK(differences(a, a).count() == 0);
+    CHECK(differences(a, b).count() == 1 && differences(a, b).params[0]->id == static_cast<int>(P::FilterAttack));
+    CHECK(differences(a, d).count() == 2);
+    Preset named = d;
+    named.setName("Other name");
+    CHECK(differences(d, named).name && differences(d, named).count() == 1);
+
+    // Separate steps, undone and redone.
+    EditHistory h;
+    CHECK(!h.nextUndo() && !h.nextRedo());
+    h.record(a, b, 1, 0);
+    h.record(b, d, 2, 100);
+    CHECK(h.nextUndo() && h.nextUndo()->before == b);
+    h.undo();
+    CHECK(h.nextUndo() && h.nextUndo()->before == a && h.nextRedo() && h.nextRedo()->after == d);
+    h.undo();
+    h.undo();  // nothing left: no effect
+    CHECK(!h.nextUndo() && h.nextRedo() && h.nextRedo()->after == b);
+    h.redo();
+    CHECK(h.nextUndo() && h.nextUndo()->after == b);
+    h.record(b, c, 3, 200);  // recording clears what could be redone
+    CHECK(!h.nextRedo());
+
+    // Quick changes with the same key are one step; a pause or an undo starts a new one.
+    h.clear();
+    h.record(a, b, 7, 0);
+    h.record(b, c, 7, 1400);
+    h.record(c, d, 7, 2800);
+    CHECK(h.nextUndo() && h.nextUndo()->before == a && h.nextUndo()->after == d);
+    h.record(d, named, 7, 4300);
+    CHECK(h.nextUndo()->before == d);
+    h.undo();
+    h.record(d, c, 7, 4400);
+    CHECK(h.nextUndo()->before == d && h.nextUndo()->after == c);
+    // Back to the start: no step left. No change: nothing recorded.
+    h.clear();
+    h.record(a, b, 4, 0);
+    h.record(b, a, 4, 10);
+    CHECK(!h.nextUndo());
+    h.record(a, a, 4, 20);
+    CHECK(!h.nextUndo());
+    // The oldest steps are dropped past the limit.
+    for (std::size_t i = 0; i < EditHistory::kMaxSteps + 10; ++i) h.record(a, b, static_cast<uint32_t>(i), 0);
+    std::size_t n = 0;
+    for (; h.nextUndo(); ++n) h.undo();
+    CHECK(n == EditHistory::kMaxSteps);
+}
+
 int main() {
     testParamTable();
     testValues();
@@ -547,6 +604,7 @@ int main() {
     testSentAndKeepAlive();
     testAssembler();
     testTransferReport();
+    testEditHistory();
     testConnection();
     testPorts();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

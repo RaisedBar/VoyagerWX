@@ -32,6 +32,9 @@ enum {
     ID_Shortcuts,
     ID_ShowPage1,  // ID_ShowPage1 + 0..7
     ID_ShowPage8 = ID_ShowPage1 + 7,
+    ID_Undo,
+    ID_Redo,
+    ID_Compare,
 };
 wxString U8(const std::string& s) { return wxString::FromUTF8(s); }
 const char* kSyxWildcard = "SysEx files (*.syx)|*.syx|All files (*.*)|*.*";
@@ -126,6 +129,13 @@ void MainFrame::buildMenu() {
     file->AppendSeparator();
     file->Append(wxID_EXIT, "E&xit");
 
+    // Undo, redo and compare act on the editor's sound (on the Editor tab only).
+    auto* edit = new wxMenu;
+    edit->Append(ID_Undo, "&Undo\tCtrl+Z");
+    edit->Append(ID_Redo, "&Redo\tCtrl+Y");
+    edit->AppendSeparator();
+    edit->AppendCheckItem(ID_Compare, "&Compare with Original\tF6");
+
     auto* midi = new wxMenu;
     midi->Append(ID_MidiSettings, "&Settings...\tCtrl+M");
     midi->Append(ID_CheckConnection, "Check &Connection\tCtrl+K");
@@ -157,6 +167,7 @@ void MainFrame::buildMenu() {
 
     auto* bar = new wxMenuBar;
     bar->Append(file, "&File");
+    bar->Append(edit, "&Edit");
     bar->Append(midi, "&MIDI");
     bar->Append(view, "&View");
     bar->Append(help, "&Help");
@@ -175,6 +186,25 @@ void MainFrame::buildMenu() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { checkConnectionNow(); }, ID_CheckConnection);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->requestPanel(); }, ID_GetPanel);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->sendPanel(); }, ID_SendPanel);
+    // On the Editor tab only, so Ctrl+Z elsewhere does not change the editor's sound unseen.
+    auto onEditor = [this] {
+        if (book_->GetCurrentPage() == editor_) return true;
+        a11y::announce(this, "Undo, redo and compare work on the Editor tab. Press Ctrl+E to go there.");
+        return false;
+    };
+    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->undo(); }, ID_Undo);
+    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->redo(); }, ID_Redo);
+    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->toggleCompare(); }, ID_Compare);
+    // The menu says what would be undone or redone ("Undo Filter, Cutoff").
+    auto menuText = [](wxString label, const char* keys) {
+        label.Replace("&", "&&");
+        return "&" + label + "\t" + keys;
+    };
+    Bind(wxEVT_UPDATE_UI, [this, menuText](wxUpdateUIEvent& e) { e.SetText(menuText(editor_->undoLabel(), "Ctrl+Z")); },
+         ID_Undo);
+    Bind(wxEVT_UPDATE_UI, [this, menuText](wxUpdateUIEvent& e) { e.SetText(menuText(editor_->redoLabel(), "Ctrl+Y")); },
+         ID_Redo);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) { e.Check(editor_->comparing()); }, ID_Compare);
     // Page shortcuts say the page's name, then move focus into the page.
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { book_->showPage(0); }, ID_ShowEditor);
     Bind(wxEVT_MENU, [this](wxCommandEvent& e) { editor_->showPage(e.GetId() - ID_ShowPage1); }, ID_ShowPage1,
@@ -216,6 +246,8 @@ void MainFrame::showShortcuts() {
         "  Ctrl+E, Ctrl+L: Editor and Librarian tabs\r\n"
         "  Ctrl+1 to Ctrl+8: editor sections\r\n"
         "  Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+Page Down, Ctrl+Page Up): next and previous tab\r\n"
+        "  Ctrl+Z, Ctrl+Y: undo and redo changes to the editor's sound (on the Editor tab)\r\n"
+        "  F6: compare the edited sound with the original, and back (on the Editor tab)\r\n"
         "  Ctrl+G: get the Voyager's panel; Ctrl+T: send the panel\r\n"
         "  Ctrl+M: MIDI settings; Ctrl+K: check the connection\r\n"
         "  Esc: cancel transfers\r\n"

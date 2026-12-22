@@ -121,6 +121,8 @@ private:
     void set(int shown) {
         shown = std::clamp(shown, lo_, hi_);
         show(shown);
+        // Not a change: keep the stored value, which can be finer than the steps shown.
+        if (shown == toShown(model_.getValue(def_))) return;
         commit(fromShown(shown));
     }
     void reset() {

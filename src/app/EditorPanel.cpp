@@ -16,6 +16,18 @@ wxString U8(const std::string& s) { return wxString::FromUTF8(s); }
 constexpr int kPanelDumpDelayMs = 400;
 // After a program change from the synth, wait this long before asking for the new panel.
 constexpr int kFollowDelayMs = 300;
+
+// Undo steps: quick changes with the same key are one step.
+constexpr uint32_t kNameKey = 3u << 24;
+uint32_t userKey(int id) { return (1u << 24) | static_cast<uint32_t>(id); }
+uint32_t synthKey(int id) { return (2u << 24) | static_cast<uint32_t>(id); }
+
+// "Filter, Cutoff", or "Glide rate" where the group is only a repetition ("Glide, Glide rate").
+wxString paramLabel(const ParamDef& d) {
+    if (d.hidden) return "Panel state, " + U8(d.name);
+    if (U8(d.name).Lower().StartsWith(U8(d.group).Lower())) return U8(d.name);
+    return U8(d.group) + ", " + U8(d.name);
+}
 }  // namespace
 
 EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
@@ -59,7 +71,14 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
     init->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { initPreset(); });
     name_->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
         if (settingName_) return;
+        if (blockWhileComparing()) {
+            CallAfter([this] { showName(); });  // put the name back
+            return;
+        }
+        const vy::Preset before = preset_;
         preset_.setName(name_->GetValue().utf8_string());
+        if (preset_ == before) return;
+        history_.record(before, preset_, kNameKey, AppContext::now());
         dirty_ = true;
         if (live_->GetValue()) schedulePanelDump();
         updateTitle();
@@ -89,7 +108,11 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
               "panel reads the Voyager's current sound; Send panel sends this one to the Voyager's current preset "
               "buffer, which is not saved in the Voyager's memory. With Live on, front-panel controls are sent as "
               "MIDI controllers as you change them, and the other settings as a panel dump when you pause. The "
-              "Voyager needs MIDI in on and receive presets enabled.");
+              "Voyager needs MIDI in on and receive presets enabled.\n\n"
+              "Ctrl+Z undoes a change and Ctrl+Y redoes it, saying what changed back; changes made with the Voyager's "
+              "own controls can be undone too, and with Live on the Voyager follows. F6 compares: it shows (and with "
+              "Live on, plays) the original sound, as loaded or as last stored in the library, and F6 again goes back "
+              "to your edited sound. Changes wait until you go back.");
     help::set(name_, "Preset name", "The preset's name, up to 24 characters (two lines of 12 on the Voyager's display).");
     help::set(live_, "Live",
               "When on, changes are sent to the Voyager as you make them: front-panel controls as MIDI controllers, "
@@ -124,7 +147,8 @@ bool EditorPanel::showPage(int index) {
     return true;
 }
 
-void EditorPanel::updateTitle() { originText_->SetLabel(origin_ + (dirty_ ? "  (modified)" : "")); }
+void EditorPanel::updateTitle() { originText_->SetLabel(origin_ + (dirty_ ? "  (modified)" : "") +
+                                                               (comparing_ ? "  (comparing: the original is shown, F6 goes back)" : "")); }
 
 void EditorPanel::refreshAll() {
     for (auto* p : pages_) p->refreshAll();
@@ -140,9 +164,10 @@ void EditorPanel::loadPreset(const vy::Preset& p, const wxString& origin, bool s
     preset_ = p;
     origin_ = origin;
     dirty_ = false;
-    settingName_ = true;
-    name_->ChangeValue(U8(preset_.name()));
-    settingName_ = false;
+    original_ = p;
+    comparing_ = false;
+    history_.clear();
+    showName();
     pendingCc_.clear();
     panelDumpDue_ = 0;
     Freeze();
@@ -153,7 +178,14 @@ void EditorPanel::loadPreset(const vy::Preset& p, const wxString& origin, bool s
 }
 
 void EditorPanel::userChanged(const ParamDef& def, int value) {
+    if (blockWhileComparing()) {
+        CallAfter([this, id = def.id] { refreshParam(id); });  // put the control back
+        return;
+    }
+    const vy::Preset before = preset_;
     preset_.set(def, value);
+    if (preset_ == before) return;
+    history_.record(before, preset_, userKey(def.id), AppContext::now());
     dirty_ = true;
     updateTitle();
     if (live_->GetValue()) {
@@ -164,6 +196,113 @@ void EditorPanel::userChanged(const ParamDef& def, int value) {
     }
     // Keep other views of the same parameter (the "All parameters" list) in sync.
     refreshParam(def.id);
+}
+
+void EditorPanel::showName() {
+    settingName_ = true;
+    name_->ChangeValue(U8(preset_.name()));
+    settingName_ = false;
+}
+
+void EditorPanel::setClean() {
+    leaveCompare("");
+    original_ = preset_;
+    dirty_ = false;
+    updateTitle();
+}
+
+// ---- Undo, redo and compare ---------------------------------------------------------------
+wxString EditorPanel::describeChange(const vy::Preset& from, const vy::Preset& to, bool withValue) {
+    const vy::Differences diff = vy::differences(from, to);
+    if (diff.count() != 1) return wxString::Format("%d changes", diff.count());
+    if (diff.name) return withValue ? "Name, " + (to.name().empty() ? wxString("empty") : U8(to.name())) : wxString("Name");
+    const ParamDef& d = *diff.params.front();
+    return paramLabel(d) + (withValue ? ", " + U8(vy::formatValue(d, to.get(d))) : wxString());
+}
+
+void EditorPanel::showPreset(const vy::Preset& p) {
+    const vy::Differences diff = vy::differences(preset_, p);
+    preset_ = p;
+    if (live_->GetValue()) {
+        bool dump = diff.name;
+        for (const ParamDef* d : diff.params) {
+            if (d->ccKind != vy::CcKind::None)
+                pendingCc_[d->id] = preset_.get(*d);
+            else
+                dump = true;
+        }
+        if (dump) schedulePanelDump();
+    }
+    Freeze();
+    refreshAll();
+    Thaw();
+    showName();
+    updateTitle();
+}
+
+bool EditorPanel::blockWhileComparing() {
+    if (!comparing_) return false;
+    a11y::announce(this, "Comparing: the original is shown. Press F6 to go back to your edited sound first.");
+    return true;
+}
+
+void EditorPanel::undo() {
+    if (blockWhileComparing()) return;
+    if (!history_.nextUndo()) {
+        a11y::announce(this, "Nothing to undo.");
+        return;
+    }
+    const vy::EditHistory::Step step = *history_.nextUndo();
+    history_.undo();
+    dirty_ = step.before != original_;
+    showPreset(step.before);
+    a11y::announce(this, "Undo, " + describeChange(step.after, step.before, true));
+}
+
+void EditorPanel::redo() {
+    if (blockWhileComparing()) return;
+    if (!history_.nextRedo()) {
+        a11y::announce(this, "Nothing to redo.");
+        return;
+    }
+    const vy::EditHistory::Step step = *history_.nextRedo();
+    history_.redo();
+    dirty_ = step.after != original_;
+    showPreset(step.after);
+    a11y::announce(this, "Redo, " + describeChange(step.before, step.after, true));
+}
+
+wxString EditorPanel::undoLabel() const {
+    const auto* s = history_.nextUndo();
+    return s ? "Undo " + describeChange(s->after, s->before, false) : wxString("Undo");
+}
+
+wxString EditorPanel::redoLabel() const {
+    const auto* s = history_.nextRedo();
+    return s ? "Redo " + describeChange(s->before, s->after, false) : wxString("Redo");
+}
+
+void EditorPanel::toggleCompare() {
+    if (comparing_) {
+        leaveCompare("Edited sound");
+        return;
+    }
+    const int count = vy::differences(preset_, original_).count();
+    if (count == 0) {
+        a11y::announce(this, "Nothing to compare: the sound is the same as the original.");
+        return;
+    }
+    edited_ = preset_;
+    comparing_ = true;
+    showPreset(original_);
+    a11y::announce(this, wxString::Format("Original sound, %d %s", count, count == 1 ? "difference" : "differences"));
+}
+
+void EditorPanel::leaveCompare(const wxString& message) {
+    if (!comparing_) return;
+    comparing_ = false;
+    showPreset(edited_);
+    if (!message.empty()) a11y::announce(this, message);
 }
 
 void EditorPanel::schedulePanelDump() { panelDumpDue_ = AppContext::now() + kPanelDumpDelayMs; }
@@ -193,8 +332,7 @@ void EditorPanel::flushLive() {
     }
     pendingCc_.clear();
     if (panelDumpDue_ && now >= panelDumpDue_ && !ctx_.queue.busy()) {
-        panelDumpDue_ = 0;
-        sendPanel();
+        queuePanelDump();
     }
 }
 
@@ -216,6 +354,11 @@ void EditorPanel::requestPanel() {
 }
 
 void EditorPanel::sendPanel() {
+    leaveCompare("Compare off: sending the edited sound.");
+    queuePanelDump();
+}
+
+void EditorPanel::queuePanelDump() {
     panelDumpDue_ = 0;
     pendingCc_.clear();  // the dump carries every value
     vy::TransferJob job;
@@ -260,18 +403,26 @@ void EditorPanel::onChannelMessage(const vy::Bytes& msg) {
     if (r.def) {
         // Follow the synth's own knobs. This does not count as an unsaved edit in the editor:
         // the Voyager itself has the same change.
-        preset_.set(*r.def, r.value);
-        refreshParam(r.def->id);
+        // A knob value that is the same in the 14 bits of the CC pair is not a change (the sound
+        // keeps 16 bits).
+        const int now = preset_.get(*r.def);
+        const bool same = r.def->ccKind == vy::CcKind::Pair ? vy::knobToCc14(now) == vy::knobToCc14(r.value)
+                                                            : now == r.value;
+        if (!same) {
+            leaveCompare("Compare off: the synth sent a change.");
+            const vy::Preset before = preset_;
+            preset_.set(*r.def, r.value);
+            history_.record(before, preset_, synthKey(r.def->id), AppContext::now());
+            pendingCc_.erase(r.def->id);  // the synth's value is newer than one waiting to be sent
+            refreshParam(r.def->id);
+        }
     }
     announceCc(r.def, r.value, r.cc, r.ccValue);
 }
 
 void EditorPanel::announceCc(const ParamDef* d, int value, int cc, int ccValue) {
     if (d) {
-        wxString text = U8(d->group) + ", " + U8(d->name) + ", " + U8(vy::formatValue(*d, value));
-        // A group name that already says it all ("Glide, Glide rate"): drop the repetition.
-        if (U8(d->name).Lower().StartsWith(U8(d->group).Lower())) text = U8(d->name) + ", " + U8(vy::formatValue(*d, value));
-        ctx_.postAnnouncement(wxString::Format("param:%d", d->id), text);
+        ctx_.postAnnouncement(wxString::Format("param:%d", d->id), paramLabel(*d) + ", " + U8(vy::formatValue(*d, value)));
         return;
     }
     // Performance controllers (mod wheel, MOD 1, MOD 2) move while playing: not announced.

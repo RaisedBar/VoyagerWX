@@ -95,7 +95,7 @@ app*), after replacing the placeholder bundle identifier `com.example.voyager-ed
 
 | Project | Contents |
 |---|---|
-| `src/core` (`VoyagerCore`, static lib, no GUI) | `Params` - every field of a Voyager sound: bit position in the dump, value list, default (Appendix C), MIDI CC; `Preset` - the 125-byte sound kept as received, so unknown bits round-trip; `CcParser` - 14-bit CC pairs from the synth; `SysEx` - message builders / parser, the bit-stream packing and the bank dump decoder; `Library` - 7 x 128 slots with `.syx` load/save; `TransferQueue` - sequential request / reply engine with timeouts, retries and pauses; `TransferReport` - results of a group of transfers in words; `MidiIO` - RtMidi wrapper; `Connection` - connection monitor; `PortMatch` - port names |
+| `src/core` (`VoyagerCore`, static lib, no GUI) | `Params` - every field of a Voyager sound: bit position in the dump, value list, default (Appendix C), MIDI CC; `Preset` - the 125-byte sound kept as received, so unknown bits round-trip; `CcParser` - 14-bit CC pairs from the synth; `SysEx` - message builders / parser, the bit-stream packing and the bank dump decoder; `Library` - 7 x 128 slots with `.syx` load/save; `TransferQueue` - sequential request / reply engine with timeouts, retries and pauses; `EditHistory` - undo steps and differences between sounds; `TransferReport` - results of a group of transfers in words; `MidiIO` - RtMidi wrapper; `Connection` - connection monitor; `PortMatch` - port names |
 | `src/app` (`VoyagerEditor`, wxWidgets) | Main frame, editor, librarian, MIDI settings, log. `TableView` - list control that is native on each OS; `Accessibility_*` - per-OS accessible names (shared with the 3rd Wave Editor) |
 | `tests` (`VoyagerTests`, console) | Protocol and model tests that need no hardware |
 
@@ -253,6 +253,17 @@ messages on the editor's MIDI channel are used.
 - **Init** loads the initialization parameters from Appendix C.
 - Numbers are edited in number boxes: type a value and press Enter or Tab, or use Up / Down (by 1), Page Up / Page Down
   (larger steps), Ctrl+Home / Ctrl+End (minimum, maximum) and Ctrl+Delete (Appendix C value).
+- **Undo and redo** (Edit menu, Ctrl+Z and Ctrl+Y, on the Editor tab): every change to the sound can
+  be undone, whether made in the editor (values, the name, *All parameters*) or with the Voyager's own
+  controls. Changes of the same setting less than 1.5 seconds apart, such as holding an arrow key or
+  turning a knob, are one step. Undo and redo say what they changed back ("Undo, Filter, Cutoff, 64"),
+  and the Edit menu names the next step. With Live on, the Voyager follows. Up to 500 steps are kept;
+  loading another sound clears them. "(modified)" goes away when undo brings the original back.
+- **Compare** (Edit menu, F6, on the Editor tab) shows the original sound, as loaded or as last stored
+  in the library, says how many settings differ, and F6 again goes back to the edited one. With Live
+  on, the Voyager plays what is shown. While comparing, changes in the editor are refused with a spoken
+  reminder; a changed control on the Voyager, or Send panel, ends the comparison first. Exporting and
+  storing always use the edited sound.
 - Ctrl+1 to Ctrl+8 go to the editor pages (Cmd on macOS); Ctrl+E / Ctrl+L switch to the
   Editor / Librarian. These keys, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down and Ctrl+Page Up say
   the page's name ("Mixer page"), then about 0.3 s later show it and focus the control last used
@@ -392,7 +403,7 @@ and labels with Alt-key mnemonics placed directly before their controls.
   settings changed on the Voyager since the editor last received them as CCs.
 - **CC changes from the synth** update the editor, but the Voyager does not send CCs for Edit
   Mode settings: after changing those on the synth, use *Get panel*.
-- **Not implemented:** undo/redo, compare, randomise, copying settings between pot maps or
+- **Not implemented:** randomise, copying settings between pot maps or
   touch surface axes, VX-351 / VX-352 expander settings (they are not in the preset).
 - **Envelope graphs** are approximate: stage widths are proportional to the 0-255 values.
 
