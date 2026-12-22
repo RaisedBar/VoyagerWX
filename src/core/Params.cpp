@@ -1,6 +1,7 @@
 #include "Params.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <stdexcept>
 
@@ -61,6 +62,11 @@ const List kTsGateDests = {"external audio switch", "oscillator 1 switch", "osci
                            "envelope gate switch", "no switch", "glide switch", "release switch",
                            "osc 1-2 sync switch", "osc 3-1 FM switch", "osc 3 keyboard control switch",
                            "osc 3 frequency range switch"};
+// Moog's firmware 3.5 notes, "Glide Modes" (modes 1 to 8). The dump's 0-7 is taken to be the mode
+// minus one.
+const List kGlideModes = {"1 normal", "2 legato", "3 legato, not back to first", "4 legato, back to first only",
+                          "5 only when not legato", "6 modes 4 and 5 combined", "7 except back to first",
+                          "8 legato, two notes on, two off"};
 // Edit Mode 5.4: pot mapping sources and destinations.
 const List kPotMap = {
     "pitch bend", "modulation wheel", "pressure", "velocity attack", "velocity release", "MOD 1", "MOD 2",
@@ -200,8 +206,8 @@ ParamTable::ParamTable() {
     b.group = "Glide";
     b.knob16(P::GlideRate, "glide.rate", 20, "Glide rate", knob(104), 5);
     b.toggle(P::GlideOn, "glide.on", {bit(81, 1), 1}, "Glide", 0, 65);
-    b.number(P::GlideMode, "glide.mode", {bit(10, 5), 3}, "Glide mode", 0, 7, 0).note =
-        "Only named in the panel dump format; the manual does not describe its values.";
+    b.choice(P::GlideMode, "glide.mode", {bit(10, 5), 3}, "Glide mode", kGlideModes, 0).note =
+        "Needs Voyager firmware 3.5 or later. The order of the values is assumed, not confirmed.";
     defs_[static_cast<size_t>(P::GlideMode)].dumps = InPanel;
     b.toggle(P::AGlideMulti, "glide.amulti", {bit(108, 2), 1}, "A-glide multi", 0).note =
         "Only named in the single preset dump format; the manual does not describe it.";
@@ -510,5 +516,39 @@ const List& pgmSources() { return kPgmSources; }
 const List& pgmDestinations() { return kPgmDests; }
 const List& bendAmounts() { return kBendAmounts; }
 }  // namespace lists
+
+namespace {
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+}  // namespace
+
+std::vector<const ParamDef*> searchParams(const std::string& query) {
+    std::vector<std::string> words;
+    std::string word, whole;  // 'whole': the words with single spaces
+    for (char c : lower(query) + " ") {
+        if (!std::isspace(static_cast<unsigned char>(c))) {
+            word += c;
+        } else if (!word.empty()) {
+            whole += (whole.empty() ? "" : " ") + word;
+            words.push_back(word);
+            word.clear();
+        }
+    }
+    if (words.empty()) return {};
+    std::vector<const ParamDef*> found, starts, contains, rest;  // found: the exact name
+    for (const ParamDef& d : ParamTable::instance().all()) {
+        if (d.hidden) continue;
+        const std::string name = lower(d.name), text = name + " " + lower(d.group) + " " + lower(d.page);
+        if (!std::all_of(words.begin(), words.end(),
+                         [&](const std::string& w) { return text.find(w) != std::string::npos; }))
+            continue;
+        const size_t at = name.find(whole);
+        (name == whole ? found : at == 0 ? starts : at != std::string::npos ? contains : rest).push_back(&d);
+    }
+    for (const auto* more : {&starts, &contains, &rest}) found.insert(found.end(), more->begin(), more->end());
+    return found;
+}
 
 }  // namespace vy

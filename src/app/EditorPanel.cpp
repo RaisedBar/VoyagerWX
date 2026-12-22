@@ -112,7 +112,8 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
               "Ctrl+Z undoes a change and Ctrl+Y redoes it, saying what changed back; changes made with the Voyager's "
               "own controls can be undone too, and with Live on the Voyager follows. F6 compares: it shows (and with "
               "Live on, plays) the original sound, as loaded or as last stored in the library, and F6 again goes back "
-              "to your edited sound. Changes wait until you go back.");
+              "to your edited sound. Changes wait until you go back.\n\n"
+              "Ctrl+F finds a setting by name and goes to it.");
     help::set(name_, "Preset name", "The preset's name, up to 24 characters (two lines of 12 on the Voyager's display).");
     help::set(live_, "Live",
               "When on, changes are sent to the Voyager as you make them: front-panel controls as MIDI controllers, "
@@ -303,6 +304,82 @@ void EditorPanel::leaveCompare(const wxString& message) {
     comparing_ = false;
     showPreset(edited_);
     if (!message.empty()) a11y::announce(this, message);
+}
+
+// ---- Find Setting ---------------------------------------------------------------------------
+void EditorPanel::findSettingDialog() {
+    wxDialog dlg(this, wxID_ANY, "Find Setting");
+    auto* searchLabel = new wxStaticText(&dlg, wxID_ANY, "&Search:");
+    auto* search = new wxTextCtrl(&dlg, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(360), -1),
+                                  wxTE_PROCESS_ENTER);
+    a11y::setName(search, "Search");
+    auto* resultsLabel = new wxStaticText(&dlg, wxID_ANY, "&Results:");
+    auto* results = new wxListBox(&dlg, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(520), FromDIP(260)));
+    a11y::setName(results, "Results");
+    auto* buttons = dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+    auto* go = dynamic_cast<wxButton*>(dlg.FindWindow(wxID_OK));
+    if (go) go->SetLabel("&Go to setting");
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(searchLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
+    sizer->Add(search, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(10));
+    sizer->Add(resultsLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
+    sizer->Add(results, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(10));
+    sizer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));
+    dlg.SetSizerAndFit(sizer);
+
+    std::vector<const ParamDef*> found;
+    auto update = [&] {
+        found = vy::searchParams(search->GetValue().utf8_string());
+        wxArrayString items;
+        for (const ParamDef* d : found) {
+            // "Cutoff, 127: Filter and envelopes, Filter"
+            items.Add(U8(d->name) + ", " + U8(vy::formatValue(*d, preset_.get(*d))) + ": " + U8(d->page) + ", " +
+                      U8(d->group));
+        }
+        results->Set(items);
+        if (!found.empty()) results->SetSelection(0);
+        const wxString count = search->GetValue().Trim().empty()
+                                   ? wxString("type part of a setting's name")
+                                   : found.empty() ? wxString("no settings found")
+                                                   : wxString::Format("%zu %s", found.size(),
+                                                                      found.size() == 1 ? "setting" : "settings");
+        a11y::setName(results, "Results, " + count);
+        resultsLabel->SetLabel("&Results (" + count + "):");
+        if (go) go->Enable(!found.empty());
+    };
+    update();
+    search->Bind(wxEVT_TEXT, [&](wxCommandEvent&) { update(); });
+    // Enter in the search box goes to the selected (first) result; Down moves to the list.
+    search->Bind(wxEVT_TEXT_ENTER, [&](wxCommandEvent&) {
+        if (!found.empty()) dlg.EndModal(wxID_OK);
+        else a11y::announce(&dlg, "No settings found. Try fewer or shorter words.");
+    });
+    search->Bind(wxEVT_KEY_DOWN, [&](wxKeyEvent& e) {
+        if (e.GetKeyCode() == WXK_DOWN && !found.empty()) {
+            results->SetFocus();
+            return;
+        }
+        e.Skip();
+    });
+    results->Bind(wxEVT_LISTBOX_DCLICK, [&](wxCommandEvent&) { dlg.EndModal(wxID_OK); });
+    help::set(&dlg, "Find Setting",
+              "Finds a setting by name and goes to it. Type part of its name, or several words (\"attack volume\" "
+              "finds the volume envelope's attack); the Results list shows each setting found, its value and "
+              "the page and group it is on. Press Enter, or choose Go to setting, to go to the selected one: the "
+              "page's name is said, then the focus moves to the setting. Escape closes without moving.");
+    help::set(search, "Search", "Words to look for in the settings' names, groups and pages. Case does not matter.");
+    help::set(results, "Results", "The settings found, best matches first. Enter goes to the selected one.");
+    help::enableF1(&dlg);
+    search->SetFocus();
+    if (dlg.ShowModal() != wxID_OK || found.empty()) return;
+    const int sel = results->GetSelection();
+    const ParamDef& def = *found[static_cast<size_t>(sel >= 0 ? sel : 0)];
+    for (ParamPage* page : pages_) {
+        if (page->page() != def.page) continue;
+        const int index = book_->FindPage(page);
+        if (index != wxNOT_FOUND) book_->showControl(static_cast<size_t>(index), page->controlFor(def.id));
+        return;
+    }
 }
 
 void EditorPanel::schedulePanelDump() { panelDumpDue_ = AppContext::now() + kPanelDumpDelayMs; }

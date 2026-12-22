@@ -140,6 +140,10 @@ inline int knobFromCc14(int v14) { return ((v14 & 0x3FFF) << 2) | ((v14 >> 12) &
 
 // The value as the Voyager shows it, e.g. "128", "+64", "on", "8 foot".
 std::string formatValue(const ParamDef& def, int value);
+// Find Setting: the parameters whose name, group or page contain every word of 'query' (case
+// ignored), best first: the exact name, names that start with the query, then names that contain it, then the
+// rest; within each, in table order. Hidden parameters are left out. An empty query finds nothing.
+std::vector<const ParamDef*> searchParams(const std::string& query);
 // The model value for a CC value (switch / selector), and the CC value to send for a model value.
 int valueFromCc(const ParamDef& def, int ccValue);
 int ccFromValue(const ParamDef& def, int value);

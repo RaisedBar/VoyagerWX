@@ -35,6 +35,7 @@ enum {
     ID_Undo,
     ID_Redo,
     ID_Compare,
+    ID_FindSetting,
 };
 wxString U8(const std::string& s) { return wxString::FromUTF8(s); }
 const char* kSyxWildcard = "SysEx files (*.syx)|*.syx|All files (*.*)|*.*";
@@ -135,6 +136,8 @@ void MainFrame::buildMenu() {
     edit->Append(ID_Redo, "&Redo\tCtrl+Y");
     edit->AppendSeparator();
     edit->AppendCheckItem(ID_Compare, "&Compare with Original\tF6");
+    edit->AppendSeparator();
+    edit->Append(ID_FindSetting, "&Find Setting...\tCtrl+F");
 
     auto* midi = new wxMenu;
     midi->Append(ID_MidiSettings, "&Settings...\tCtrl+M");
@@ -189,12 +192,13 @@ void MainFrame::buildMenu() {
     // On the Editor tab only, so Ctrl+Z elsewhere does not change the editor's sound unseen.
     auto onEditor = [this] {
         if (book_->GetCurrentPage() == editor_) return true;
-        a11y::announce(this, "Undo, redo and compare work on the Editor tab. Press Ctrl+E to go there.");
+        a11y::announce(this, "Undo, redo, compare and find setting work on the Editor tab. Press Ctrl+E to go there.");
         return false;
     };
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->undo(); }, ID_Undo);
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->redo(); }, ID_Redo);
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->toggleCompare(); }, ID_Compare);
+    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->findSettingDialog(); }, ID_FindSetting);
     // The menu says what would be undone or redone ("Undo Filter, Cutoff").
     auto menuText = [](wxString label, const char* keys) {
         label.Replace("&", "&&");
@@ -248,6 +252,7 @@ void MainFrame::showShortcuts() {
         "  Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+Page Down, Ctrl+Page Up): next and previous tab\r\n"
         "  Ctrl+Z, Ctrl+Y: undo and redo changes to the editor's sound (on the Editor tab)\r\n"
         "  F6: compare the edited sound with the original, and back (on the Editor tab)\r\n"
+        "  Ctrl+F: find a setting by name and go to it (on the Editor tab)\r\n"
         "  Ctrl+G: get the Voyager's panel; Ctrl+T: send the panel\r\n"
         "  Ctrl+M: MIDI settings; Ctrl+K: check the connection\r\n"
         "  Esc: cancel transfers\r\n"

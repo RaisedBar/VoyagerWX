@@ -147,6 +147,17 @@ const std::map<std::string, const char*> kParams = {
      "Off (HI): it has the same range as oscillator 2."},
     {"glide.rate", "How long the glide from one note to the next takes, from very fast to very slow."},
     {"glide.on", "Turns glide on or off (also CC 65: 0 to 63 off, 64 to 127 on)."},
+    {"glide.mode",
+     "When glide is heard while the Glide switch is on (firmware 3.5). Legato means playing a key while another is "
+     "held.\n\n"
+     "- 1: always.\n"
+     "- 2: only when you play legato.\n"
+     "- 3: on the second and later notes of a legato phrase, but not when returning to its first held note.\n"
+     "- 4: only when returning to the first held note of a legato phrase.\n"
+     "- 5: only when you do not play legato.\n"
+     "- 6: modes 4 and 5 combined.\n"
+     "- 7: always, except when returning to the first held note of a legato phrase.\n"
+     "- 8: when playing legato, on for two notes, then off for two notes."},
     {"mixer.ext",
      "The level of the external audio input. Its LED lights as the input overdrives the mixer: faint is gentle "
      "soft clipping, bright is strong overdrive."},

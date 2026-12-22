@@ -33,6 +33,10 @@ public:
     // to the control last used on it, or its first control.
     void showPage(std::size_t index, bool announce = true);
 
+    // As showPage with announce, but focus moves to 'control' (on that page; nullptr for the
+    // usual choice).
+    void showControl(std::size_t index, wxWindow* control);
+
     // The control to focus the first time 'page' is shown, instead of its first control.
     void setInitialFocus(wxWindow* page, wxWindow* control);
 
@@ -61,6 +65,7 @@ private:
     wxWindow* top_ = nullptr;
     std::map<wxWindow*, wxWeakRef<wxWindow>> lastFocus_;  // page -> control
     int pendingPage_ = wxNOT_FOUND;  // announced, shown when the timer fires
+    wxWeakRef<wxWindow> pendingControl_;  // for showControl
     bool switching_ = false;         // ignore the focus moves made while changing the page
     wxTimer focusTimer_;
 };

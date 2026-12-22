@@ -96,6 +96,7 @@ void AccessibleNotebook::showPage(std::size_t index, bool announce) {
     if (index >= GetPageCount()) return;
     focusTimer_.Stop();
     pendingPage_ = wxNOT_FOUND;
+    pendingControl_ = nullptr;
     if (!announce) {
         switchNow(index);
         return;
@@ -103,6 +104,11 @@ void AccessibleNotebook::showPage(std::size_t index, bool announce) {
     a11y::announce(this, GetPageText(index) + " page");
     pendingPage_ = static_cast<int>(index);
     focusTimer_.StartOnce(kFocusDelayMs);
+}
+
+void AccessibleNotebook::showControl(std::size_t index, wxWindow* control) {
+    showPage(index);
+    pendingControl_ = control;
 }
 
 void AccessibleNotebook::switchNow(std::size_t index) {
@@ -124,6 +130,8 @@ void AccessibleNotebook::switchNow(std::size_t index) {
     switching_ = false;
     if (chooseFocus)
         if (wxWindow* chosen = chooseFocus(page)) target = chosen;
+    if (pendingControl_) target = pendingControl_.get();
+    pendingControl_ = nullptr;
     if (!target || !target->IsEnabled() || !target->IsShownOnScreen()) target = firstFocusable(page);
     if (!target) target = this;
     target->SetFocus();

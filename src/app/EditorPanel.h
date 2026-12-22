@@ -39,6 +39,8 @@ public:
     // Compare (F6): show the original sound (as loaded, or as last stored) instead of the
     // edited one, and back. With Live on, the synth plays what is shown.
     void toggleCompare();
+    // Find Setting (Ctrl+F): search the settings by name and go to one.
+    void findSettingDialog();
     bool comparing() const { return comparing_; }
 
     void requestPanel();

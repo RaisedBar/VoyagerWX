@@ -592,6 +592,24 @@ static void testEditHistory() {
     CHECK(n == EditHistory::kMaxSteps);
 }
 
+static void testSearchParams() {
+    auto r = searchParams("CUTOFF");
+    CHECK(!r.empty() && r[0]->key == "filter.cutoff");
+    // Every word must match, in the name, group or page, in any order.
+    r = searchParams("  attack   volume ");
+    CHECK(r.size() == 1 && r[0]->id == static_cast<int>(P::VolumeAttack));
+    // The exact name comes first, then names that start with the query.
+    r = searchParams("glide");
+    CHECK(r.size() >= 5 && r[0]->id == static_cast<int>(P::GlideOn) && r[1]->name.rfind("Glide ", 0) == 0);
+    for (const auto* d : searchParams("e")) CHECK(!d->hidden);
+    CHECK(searchParams("").empty() && searchParams("   ").empty());
+    CHECK(searchParams("no such setting xyz").empty());
+    // Glide modes have names; the raw values are unchanged.
+    const ParamDef& mode = ParamTable::instance().get(P::GlideMode);
+    CHECK(mode.min == 0 && mode.max == 7);
+    CHECK(formatValue(mode, 0) == "1 normal" && formatValue(mode, 7).rfind("8 ", 0) == 0);
+}
+
 int main() {
     testParamTable();
     testValues();
@@ -605,6 +623,7 @@ int main() {
     testAssembler();
     testTransferReport();
     testEditHistory();
+    testSearchParams();
     testConnection();
     testPorts();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

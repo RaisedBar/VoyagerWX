@@ -31,6 +31,8 @@ public:
     const vy::ParamDef& def() const { return def_; }
     // Update the control from the model (does not notify the model).
     virtual void refresh() = 0;
+    // The control that takes the focus.
+    virtual wxWindow* window() const = 0;
 
     // Create the widget for 'def' as child of 'parent', added to 'sizer' (the label is
     // added by the caller).
@@ -57,6 +59,9 @@ public:
     void refreshAll();
     void refreshParam(int id);
     bool empty() const { return groups_.empty(); }
+    const std::string& page() const { return page_; }
+    // The control for parameter 'id' (building the page first), or nullptr if it is not here.
+    wxWindow* controlFor(int id);
     void ensureBuilt();  // create the controls (done automatically when first shown)
 
 private:
@@ -64,6 +69,7 @@ private:
     void addWidget(wxWindow* parent, wxSizer* sz, const vy::ParamDef& def);
     void updateViews();
 
+    std::string page_;
     ParamModel& model_;
     bool built_ = false;
     std::vector<std::string> groups_;

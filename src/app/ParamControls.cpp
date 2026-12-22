@@ -32,6 +32,7 @@ public:
         cb_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& e) { commit(e.IsChecked() ? 1 : 0); });
     }
     void refresh() override { cb_->SetValue(model_.getValue(def_) != 0); }
+    wxWindow* window() const override { return cb_; }
 
 private:
     wxCheckBox* cb_;
@@ -53,6 +54,7 @@ public:
         int idx = model_.getValue(def_) - def_.min;
         ch_->SetSelection(idx >= 0 && idx < static_cast<int>(ch_->GetCount()) ? idx : wxNOT_FOUND);
     }
+    wxWindow* window() const override { return ch_; }
 
 private:
     wxChoice* ch_;
@@ -102,6 +104,7 @@ public:
         const int v = toShown(model_.getValue(def_));
         if (sp_->GetValue() != v) sp_->SetValue(v);
     }
+    wxWindow* window() const override { return sp_; }
 
 private:
     int toShown(int v) const {
@@ -167,7 +170,7 @@ std::unique_ptr<ParamWidget> ParamWidget::create(wxWindow* parent, wxSizer* size
 
 // ---------------------------------------------------------------------------------------
 ParamPage::ParamPage(wxWindow* parent, const std::string& page, ParamModel& model)
-    : wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL), model_(model) {
+    : wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL), page_(page), model_(model) {
     SetScrollRate(0, FromDIP(16));
     ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_DEFAULT);
 
@@ -261,6 +264,12 @@ void ParamPage::updateViews() {
 void ParamPage::refreshAll() {
     for (auto& w : widgets_) w->refresh();
     updateViews();
+}
+
+wxWindow* ParamPage::controlFor(int id) {
+    ensureBuilt();
+    const auto it = byId_.find(id);
+    return it == byId_.end() ? nullptr : it->second->window();
 }
 
 void ParamPage::refreshParam(int id) {

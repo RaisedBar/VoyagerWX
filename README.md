@@ -264,6 +264,12 @@ messages on the editor's MIDI channel are used.
   on, the Voyager plays what is shown. While comparing, changes in the editor are refused with a spoken
   reminder; a changed control on the Voyager, or Send panel, ends the comparison first. Exporting and
   storing always use the edited sound.
+- **Find Setting** (Edit menu, Ctrl+F, on the Editor tab) finds a setting by name and goes to it. Type
+  part of its name, or several words ("attack volume" finds the volume envelope's attack; every word must
+  appear in the name, group or page). The Results list shows each setting found, its value and where it
+  is, names that start with what you typed first; its name says how many were found. Down moves from the
+  search box to the list; Enter goes to the selected setting (the first one, from the search box). The
+  page's name is said, then the focus moves to the setting.
 - Ctrl+1 to Ctrl+8 go to the editor pages (Cmd on macOS); Ctrl+E / Ctrl+L switch to the
   Editor / Librarian. These keys, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down and Ctrl+Page Up say
   the page's name ("Mixer page"), then about 0.3 s later show it and focus the control last used
@@ -292,7 +298,7 @@ and labels with Alt-key mnemonics placed directly before their controls.
   is on. The tabs, librarian and MIDI Settings have their own help; other controls fall back to
   their tool tip. Help > Keyboard Shortcuts (Shift+F1) lists every shortcut. The texts are in
   `src/app/HelpTexts.cpp` and follow the *Minimoog Voyager User's Manual*; where the manual does
-  not describe a setting (glide mode, A-glide), the help says so. The web view needs the
+  not describe a setting (A-glide), the help says so. The web view needs the
   `webview` feature of wxWidgets (in `vcpkg.json`); the build copies `WebView2Loader.dll` next to
   the exe.
 - `tools\a11y-audit.ps1` (from the 3rd Wave Editor) checks that every native control of the
@@ -373,8 +379,10 @@ and labels with Alt-key mnemonics placed directly before their controls.
   complement).
 - **Fields only in one format:** *glide mode*, the touch surface *LFO sample and hold*
   switches, *LFO restart* and three front-panel state fields are only in the panel dump table;
-  *A-glide multi / legato* are only in the single preset table. The manual describes neither
-  glide field. All are kept in the data and shown with a note.
+  *A-glide multi / legato* are only in the single preset table, and not described. All are kept in
+  the data and shown with a note.
+- **Glide mode:** the eight modes come from Moog's firmware 3.5 notes. The dump's values 0-7 are taken to
+  be modes 1-8 in order.
 - **Touch surface MIDI control number:** 7 bits in the panel table, 5 in the preset table. The
   editor uses 5 (off or CC 1-31, per the manual).
 - **Pedal destination:** the manual's CC chart repeats the source list for CC 72; the editor
