@@ -393,8 +393,8 @@ wxString paramText(const vy::ParamDef& d, int v) {
         case vy::Format::Toggle: s << "Press Space to turn it on or off."; break;
         case vy::Format::Choice: s << "Use Up and Down to choose, or type the first letters of a choice."; break;
         default:
-            s << "Use the arrow keys to change it by 1, Page Up and Page Down for larger steps, and Home and End for "
-                 "the minimum and maximum. Delete resets it to the default.";
+            s << "Type a value and press Enter or Tab, or use Up and Down to change it by 1 and Page Up and Page Down for larger steps. "
+                 "Ctrl+Home and Ctrl+End set the minimum and maximum, and Ctrl+Delete resets it to the default.";
             break;
     }
     return s;

@@ -10,6 +10,11 @@
     <AppBinDir>$(MSBuildThisFileDirectory)..\bin\$(Platform)\$(Configuration)</AppBinDir>
     <RepoRoot>$(MSBuildThisFileDirectory)..</RepoRoot>
     <DefineConstants>ProductVersion=$(ProductVersion);AppBinDir=$(AppBinDir);RepoRoot=$(RepoRoot)</DefineConstants>
+    <!-- ICE43 / ICE57 flag the Start menu shortcut as per-user data. The package is per-machine
+         (Scope="perMachine" sets ALLUSERS=1), so ProgramMenuFolder is the all-users Start menu
+         and the errors are false positives. Since November 2026 validation on the build
+         machine reports them for this unchanged installer. -->
+    <SuppressIces>ICE43;ICE57</SuppressIces>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />

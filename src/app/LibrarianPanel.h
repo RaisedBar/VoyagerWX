@@ -17,7 +17,7 @@ public:
 
     vy::Library& library() { return lib_; }
     // Focus the slot list (when switching to the librarian with a shortcut).
-    void takeFocus();
+    wxWindow* listControl() const;  // the control to focus when the tab is first shown
     bool dirty() const { return dirty_; }
     const wxString& filePath() const { return path_; }
     // The bank shown (0-6), or -1 when all banks are shown.

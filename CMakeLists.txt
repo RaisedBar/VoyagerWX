@@ -77,6 +77,7 @@ set(APP_SOURCES
     src/app/ConnectionStore.cpp    src/app/ConnectionStore.h
     src/app/ChangeAnnouncer.cpp    src/app/ChangeAnnouncer.h
     src/app/Accessibility.h
+    src/app/AccessibleNotebook.cpp src/app/AccessibleNotebook.h
 )
 # Operating-system specific sources.
 if(WIN32)

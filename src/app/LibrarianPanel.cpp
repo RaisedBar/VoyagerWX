@@ -158,7 +158,7 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     refreshList();
 }
 
-void LibrarianPanel::takeFocus() { list_->control()->SetFocus(); }
+wxWindow* LibrarianPanel::listControl() const { return list_->control(); }
 
 int LibrarianPanel::shownBank() const { return bankFilter_->GetSelection() - 1; }
 

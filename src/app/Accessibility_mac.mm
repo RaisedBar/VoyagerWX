@@ -33,6 +33,12 @@ void setName(wxWindow* w, const wxString& name) {
     apply(w, [&](NSView* v) { [v setAccessibilityLabel:toNS(name)]; });
 }
 
+wxString nameOf(wxWindow* w) {
+    NSView* v = w ? (NSView*)w->GetHandle() : nil;
+    NSString* label = v ? [v accessibilityLabel] : nil;
+    return label ? wxString::FromUTF8([label UTF8String]) : wxString();
+}
+
 void setDescription(wxWindow* w, const wxString& description) {
     apply(w, [&](NSView* v) { [v setAccessibilityHelp:toNS(description)]; });
 }

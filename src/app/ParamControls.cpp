@@ -1,5 +1,6 @@
 #include "ParamControls.h"
 
+#include <wx/spinctrl.h>
 #include <wx/wrapsizer.h>
 
 #include <algorithm>
@@ -57,70 +58,77 @@ private:
     wxChoice* ch_;
 };
 
-// Sliders. 16-bit front-panel controls are edited in the Voyager's display steps (0-255, or
-// -128 to +127 for bipolar controls); other numbers in their own units.
-class SliderWidget : public ParamWidget {
+// Number boxes, so screen readers read the actual value. 16-bit front-panel controls are edited
+// in the Voyager's display steps (0-255, or -128 to +127 for bipolar controls); other numbers in
+// their own units.
+class NumberWidget : public ParamWidget {
 public:
-    SliderWidget(wxWindow* parent, wxSizer* sizer, const ParamDef& d, ParamModel& m, const wxString& name)
-        : ParamWidget(d, m) {
-        auto* row = new wxBoxSizer(wxHORIZONTAL);
-        int lo = d.min, hi = d.max;
-        if (d.format == Format::Knob) lo = 0, hi = 255;
-        if (d.format == Format::Bipolar) lo = -128, hi = 127;
-        sl_ = new wxSlider(parent, wxID_ANY, toSlider(d.defaultValue), lo, hi, wxDefaultPosition,
-                           wxSize(parent->FromDIP(170), -1));
-        // Wide ranges: make Page Up/Down move in useful steps.
-        sl_->SetPageSize(std::max(1, (hi - lo) / 16));
-        label(sl_, name, d);
-        sl_->SetToolTip(name + "\n" + describeParam(d) + "\nDouble-click or press Delete to reset.");
-        val_ = new wxStaticText(parent, wxID_ANY, "", wxDefaultPosition, wxSize(parent->FromDIP(44), -1),
-                                wxST_NO_AUTORESIZE);
-        row->Add(sl_, 1, wxALIGN_CENTER_VERTICAL);
-        row->Add(val_, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, parent->FromDIP(4));
-        sizer->Add(row, 0, wxEXPAND);
-        sl_->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) {
-            int v = fromSlider(sl_->GetValue());
-            setLabel(v);
-            commit(v);
-        });
-        // Double-click (mouse) or Delete (keyboard) resets to the default (Appendix C).
-        sl_->Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent&) { reset(); });
-        sl_->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& e) {
-            if (e.GetKeyCode() == WXK_DELETE || e.GetKeyCode() == WXK_BACK)
-                reset();
-            else
-                e.Skip();
+    NumberWidget(wxWindow* parent, wxSizer* sizer, const ParamDef& d, ParamModel& m, const wxString& name)
+        : ParamWidget(d, m), lo_(d.min), hi_(d.max) {
+        if (d.format == Format::Knob) lo_ = 0, hi_ = 255;
+        if (d.format == Format::Bipolar) lo_ = -128, hi_ = 127;
+        sp_ = new wxSpinCtrl(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(parent->FromDIP(90), -1),
+                             wxSP_ARROW_KEYS, lo_, hi_, toShown(d.defaultValue));
+        label(sp_, name, d);
+        sp_->SetToolTip(name + "\n" + describeParam(d) + "\nCtrl+Delete resets it to the default.");
+        sizer->Add(sp_, 0, wxALIGN_CENTER_VERTICAL);
+        sp_->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent& e) { commit(fromShown(e.GetPosition())); });
+        // Up and Down change it by 1 (native). Page Up / Page Down take larger steps; Ctrl+Home,
+        // Ctrl+End and Ctrl+Delete go to the minimum, maximum and default. Home, End and Delete
+        // without Ctrl keep their usual meaning in the text box, and Ctrl+Page Up / Page Down
+        // switch pages. A char hook, because a native spin control's text box does not pass these
+        // keys on as key-down events.
+        sp_->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e) {
+            const int step = std::max(1, (hi_ - lo_) / 16);
+            const int v = sp_->GetValue();
+            const bool plain = !e.HasAnyModifiers();
+            const bool ctrl = e.ControlDown() && !e.AltDown();
+            switch (e.GetKeyCode()) {
+                case WXK_PAGEUP: plain ? set(v + step) : e.Skip(); break;
+                case WXK_PAGEDOWN: plain ? set(v - step) : e.Skip(); break;
+                case WXK_HOME: ctrl ? set(lo_) : e.Skip(); break;
+                case WXK_END: ctrl ? set(hi_) : e.Skip(); break;
+                case WXK_DELETE: ctrl ? reset() : e.Skip(); break;
+                // A typed value counts when Enter is pressed or the focus leaves the box, not at
+                // every digit, so that a Live edit does not jump through 1 and 12 on the way to 128.
+                case WXK_RETURN:
+                case WXK_NUMPAD_ENTER: plain ? set(v) : e.Skip(); break;
+                default: e.Skip();
+            }
         });
     }
     void refresh() override {
-        int v = model_.getValue(def_);
-        sl_->SetValue(toSlider(v));
-        setLabel(v);
+        // Setting an unchanged value would move the caret while the user types.
+        const int v = toShown(model_.getValue(def_));
+        if (sp_->GetValue() != v) sp_->SetValue(v);
     }
 
 private:
-    int toSlider(int v) const {
+    int toShown(int v) const {
         if (def_.format == Format::Knob) return vy::knobDisplay(v);
         if (def_.format == Format::Bipolar) return vy::knobDisplay(v) - 128;
         return v;
     }
-    int fromSlider(int s) const {
+    int fromShown(int s) const {
         if (def_.format == Format::Knob) return vy::knobRaw(s);
         if (def_.format == Format::Bipolar) return s == 0 ? 32768 : vy::knobRaw(s + 128);
         return s;
     }
+    void show(int shown) {
+        sp_->SetValue(shown);
+        sp_->SetSelection(-1, -1);  // select the new text, as the arrow keys do
+    }
+    void set(int shown) {
+        shown = std::clamp(shown, lo_, hi_);
+        show(shown);
+        commit(fromShown(shown));
+    }
     void reset() {
-        sl_->SetValue(toSlider(def_.defaultValue));
-        setLabel(def_.defaultValue);
+        show(toShown(def_.defaultValue));
         commit(def_.defaultValue);
     }
-    void setLabel(int v) {
-        wxString text = U8(vy::formatValue(def_, v));
-        val_->SetLabel(text);
-        a11y::setValue(sl_, text);  // screen readers announce "+12" rather than a percentage
-    }
-    wxSlider* sl_;
-    wxStaticText* val_;
+    wxSpinCtrl* sp_;
+    int lo_, hi_;  // range as shown
 };
 
 }  // namespace
@@ -151,7 +159,7 @@ std::unique_ptr<ParamWidget> ParamWidget::create(wxWindow* parent, wxSizer* size
     switch (def.format) {
         case Format::Toggle: return std::make_unique<ToggleWidget>(parent, sizer, def, model, name);
         case Format::Choice: return std::make_unique<ChoiceWidget>(parent, sizer, def, model, name);
-        default: return std::make_unique<SliderWidget>(parent, sizer, def, model, name);
+        default: return std::make_unique<NumberWidget>(parent, sizer, def, model, name);
     }
 }
 

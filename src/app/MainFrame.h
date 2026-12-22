@@ -1,11 +1,11 @@
 #pragma once
 
-#include <wx/notebook.h>
 #include <wx/splitter.h>
 #include <wx/wx.h>
 
 #include <vector>
 
+#include "AccessibleNotebook.h"
 #include "AppContext.h"
 #include "ChangeAnnouncer.h"
 #include "Connection.h"
@@ -39,7 +39,6 @@ private:
     void adoptDeviceId(const vy::sysex::Message& msg);
     void onTimer(wxTimerEvent&);
     void onClose(wxCloseEvent& e);
-    void onCharHook(wxKeyEvent& e);
 
     void fileNew();
     void fileOpen();
@@ -71,7 +70,7 @@ private:
     size_t probeIndex_ = 0;
     MidiSettings settings_;
     wxSplitterWindow* splitter_ = nullptr;
-    wxNotebook* book_ = nullptr;
+    AccessibleNotebook* book_ = nullptr;
     EditorPanel* editor_ = nullptr;
     LibrarianPanel* librarian_ = nullptr;
     wxTextCtrl* log_ = nullptr;

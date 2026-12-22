@@ -50,12 +50,13 @@ MainFrame::MainFrame()
     splitter_->SetMinimumPaneSize(FromDIP(60));
     splitter_->SetSashGravity(1.0);
 
-    book_ = new wxNotebook(splitter_, wxID_ANY);
+    book_ = new AccessibleNotebook(splitter_);
     a11y::setName(book_, "Main");
     editor_ = new EditorPanel(book_, ctx_);
     librarian_ = new LibrarianPanel(book_, ctx_, *editor_);
     book_->AddPage(editor_, "Editor", true);
     book_->AddPage(librarian_, "Librarian");
+    book_->setInitialFocus(librarian_, librarian_->listControl());
 
     log_ = new wxTextCtrl(splitter_, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
                           wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP | wxTE_RICH2);
@@ -87,46 +88,9 @@ MainFrame::MainFrame()
         applyMidiSettings(false);
     Bind(wxEVT_TIMER, &MainFrame::onTimer, this, timer_.GetId());
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::onClose, this);
-    Bind(wxEVT_CHAR_HOOK, &MainFrame::onCharHook, this);
     timer_.Start(20);
     updateStatus();
     appendLog("Voyager Editor ready. Configure ports with MIDI > Settings.");
-}
-
-// Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PgDn / Ctrl+PgUp: switch pages of the innermost notebook
-// that holds the focus. wxNotebook's own handling changes the page silently (and may drop the
-// focus on the new page's first control), so the screen reader never says the page name.
-// Here the focus goes to the notebook's tabs, as with the Ctrl+1..8 shortcuts, so the screen
-// reader announces the selected tab; if the tabs already had the focus, the name is spoken.
-void MainFrame::onCharHook(wxKeyEvent& e) {
-    const int key = e.GetKeyCode();
-    const bool tab = key == WXK_TAB && e.GetModifiers() == wxMOD_CONTROL;
-    const bool backTab = key == WXK_TAB && e.GetModifiers() == (wxMOD_CONTROL | wxMOD_SHIFT);
-    const bool pgDn = (key == WXK_PAGEDOWN || key == WXK_NUMPAD_PAGEDOWN) && e.GetModifiers() == wxMOD_CONTROL;
-    const bool pgUp = (key == WXK_PAGEUP || key == WXK_NUMPAD_PAGEUP) && e.GetModifiers() == wxMOD_CONTROL;
-    if (!tab && !backTab && !pgDn && !pgUp) {
-        e.Skip();
-        return;
-    }
-    wxWindow* focus = FindFocus();
-    wxBookCtrlBase* book = nullptr;
-    for (wxWindow* w = focus; w && w != this; w = w->GetParent()) {
-        if (auto* b = dynamic_cast<wxBookCtrlBase*>(w)) {
-            book = b;
-            break;
-        }
-    }
-    if (!book || book->GetPageCount() < 2) {
-        e.Skip();
-        return;
-    }
-    const bool hadFocus = focus == book;
-    book->AdvanceSelection(tab || pgDn);  // sends the page-changed event (the editor builds pages lazily)
-    book->SetFocus();
-    const int sel = book->GetSelection();
-    if (hadFocus && sel != wxNOT_FOUND)
-        a11y::announce(book, wxString::Format("%s, %d of %d", book->GetPageText(static_cast<size_t>(sel)), sel + 1,
-                                              static_cast<int>(book->GetPageCount())));
 }
 
 MainFrame::~MainFrame() {
@@ -200,19 +164,11 @@ void MainFrame::buildMenu() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { checkConnectionNow(); }, ID_CheckConnection);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->requestPanel(); }, ID_GetPanel);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->sendPanel(); }, ID_SendPanel);
-    // Tab shortcuts also move focus into the tab, so the screen reader says where we are.
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        book_->SetSelection(0);
-        editor_->takeFocus();
-    }, ID_ShowEditor);
-    Bind(wxEVT_MENU, [this](wxCommandEvent& e) {
-        book_->SetSelection(0);
-        editor_->showPage(e.GetId() - ID_ShowPage1);
-    }, ID_ShowPage1, ID_ShowPage8);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        book_->SetSelection(1);
-        librarian_->takeFocus();
-    }, ID_ShowLibrarian);
+    // Page shortcuts say the page's name, then move focus into the page.
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { book_->showPage(0); }, ID_ShowEditor);
+    Bind(wxEVT_MENU, [this](wxCommandEvent& e) { editor_->showPage(e.GetId() - ID_ShowPage1); }, ID_ShowPage1,
+         ID_ShowPage8);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { book_->showPage(1); }, ID_ShowLibrarian);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
         ctx_.queue.cancelAll();
         appendLog("Transfers cancelled");
@@ -257,9 +213,9 @@ void MainFrame::showShortcuts() {
         "  Enter: edit the selected preset\r\n"
         "  Ctrl+C, Ctrl+V: copy and paste; Delete: clear; F2: rename\r\n"
         "\r\n"
-        "Sliders\r\n"
-        "  Arrow keys: change by 1; Page Up / Page Down: larger steps; Home / End: minimum and maximum\r\n"
-        "  Delete: reset to the default\r\n";
+        "Number boxes\r\n"
+        "  Type a value and press Enter or Tab, or Up and Down: change by 1; Page Up / Page Down: larger steps\r\n"
+        "  Ctrl+Home / Ctrl+End: minimum and maximum; Ctrl+Delete: reset to the default\r\n";
     wxDialog dlg(this, wxID_ANY, "Keyboard Shortcuts", wxDefaultPosition, wxDefaultSize,
                  wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     auto* t = new wxTextCtrl(&dlg, wxID_ANY, text, wxDefaultPosition, dlg.FromDIP(wxSize(640, 420)),

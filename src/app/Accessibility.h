@@ -13,6 +13,8 @@ void setName(wxWindow* w, const wxString& name);
 void setDescription(wxWindow* w, const wxString& description);
 // Text reported as the control's value (e.g. "+12" for a bipolar slider at 139).
 void setValue(wxWindow* w, const wxString& value);
+// The name given with setName, or "" if none.
+wxString nameOf(wxWindow* w);
 // Mark a custom-drawn window as a graphic with a name and a textual value.
 void setGraphic(wxWindow* w, const wxString& name, const wxString& value);
 

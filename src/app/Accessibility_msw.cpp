@@ -1,10 +1,13 @@
 #include "Accessibility.h"
 
 #include <wx/access.h>
+#include <wx/spinctrl.h>
+#include <wx/textctrl.h>
 
 #include <windows.h>
 #include <initguid.h>  // define the PROPID_ACC_* GUIDs in this translation unit
 #include <oleacc.h>
+#include <commctrl.h>  // UDM_GETBUDDY
 
 #include <unordered_set>
 
@@ -106,6 +109,20 @@ void annotate(wxWindow* w, const MSAAPROPID& prop, const wxString& text) {
     if (!hwnd || !svc) return;
     svc->SetHwndPropStr(hwnd, kClient, CHILDID_SELF, prop, text.wc_str());
     track(w, hwnd);
+    // A native wxSpinCtrl's window is the up-down arrows; the text box that has focus is its
+    // "buddy" window, which wxWidgets does not expose. Give it the same properties.
+    if (wxDynamicCast(w, wxSpinCtrl))
+        if (HWND buddy = reinterpret_cast<HWND>(SendMessage(hwnd, UDM_GETBUDDY, 0, 0))) {
+            svc->SetHwndPropStr(buddy, kClient, CHILDID_SELF, prop, text.wc_str());
+            track(w, buddy);
+        }
+}
+
+// The generic spin controls (wxSpinCtrlDouble on Windows) are a container around a text box,
+// and the text box is what takes focus: it needs the same properties.
+wxWindow* innerText(wxWindow* w) {
+    if (auto* g = dynamic_cast<wxSpinCtrlGenericBase*>(w)) return g->GetText();
+    return nullptr;
 }
 
 }  // namespace
@@ -114,18 +131,26 @@ void setName(wxWindow* w, const wxString& name) {
     if (!w) return;
     accessibleFor(w)->name = name;
     annotate(w, PROPID_ACC_NAME, name);
+    if (wxWindow* t = innerText(w)) setName(t, name);
+}
+
+wxString nameOf(wxWindow* w) {
+    auto* acc = w ? dynamic_cast<NamedAccessible*>(w->GetAccessible()) : nullptr;
+    return acc ? acc->name : wxString();
 }
 
 void setDescription(wxWindow* w, const wxString& description) {
     if (!w) return;
     accessibleFor(w)->description = description;
     annotate(w, PROPID_ACC_DESCRIPTION, description);
+    if (wxWindow* t = innerText(w)) setDescription(t, description);
 }
 
 void setValue(wxWindow* w, const wxString& value) {
     if (!w) return;
     accessibleFor(w)->value = value;
     annotate(w, PROPID_ACC_VALUE, value);
+    if (wxWindow* t = innerText(w)) setValue(t, value);
 }
 
 void setGraphic(wxWindow* w, const wxString& name, const wxString& value) {

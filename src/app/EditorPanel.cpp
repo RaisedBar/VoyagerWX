@@ -65,7 +65,7 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
         updateTitle();
     });
 
-    book_ = new wxNotebook(this, wxID_ANY);
+    book_ = new AccessibleNotebook(this);
     a11y::setName(book_, "Editor sections");
     for (const auto& page : ParamTable::instance().pages()) {
         auto* pp = new ParamPage(book_, page, model_);
@@ -116,15 +116,11 @@ void EditorPanel::buildVisiblePages() {
         if (p->IsShownOnScreen()) p->ensureBuilt();
 }
 
-void EditorPanel::takeFocus() { book_->SetFocus(); }
-
 int EditorPanel::pageCount() const { return static_cast<int>(book_->GetPageCount()); }
 
 bool EditorPanel::showPage(int index) {
     if (index < 0 || index >= pageCount()) return false;
-    book_->SetSelection(static_cast<size_t>(index));
-    buildVisiblePages();
-    book_->SetFocus();  // the section tabs, so the screen reader says where we are
+    book_->showPage(static_cast<size_t>(index));
     return true;
 }
 

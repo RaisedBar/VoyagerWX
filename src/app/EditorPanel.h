@@ -1,12 +1,12 @@
 // Preset editor: one notebook page per section of the Voyager, plus a raw "All parameters" page.
 #pragma once
 
-#include <wx/notebook.h>
 #include <wx/wx.h>
 
 #include <map>
 #include <vector>
 
+#include "AccessibleNotebook.h"
 #include "ParamControls.h"
 #include "Preset.h"
 #include "SysEx.h"
@@ -40,11 +40,9 @@ public:
 
     // Call periodically: sends coalesced CC changes and the delayed panel dump.
     void flushLive();
-    // Select editor page 'index' (0 = first section) and move focus to it.
+    // Say the name of editor page 'index' (0 = first section), then show it and move focus into it.
     bool showPage(int index);
     int pageCount() const;
-    // Focus the section tabs (when switching to the editor with a shortcut).
-    void takeFocus();
 
 private:
     class PresetModel : public ParamModel {
@@ -75,7 +73,7 @@ private:
     wxStaticText* originText_ = nullptr;
     wxCheckBox* live_ = nullptr;
     wxCheckBox* follow_ = nullptr;
-    wxNotebook* book_ = nullptr;
+    AccessibleNotebook* book_ = nullptr;
     std::vector<ParamPage*> pages_;
     AllParamsGrid* allGrid_ = nullptr;
     bool settingName_ = false;

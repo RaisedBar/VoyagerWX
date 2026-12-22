@@ -11,6 +11,8 @@ void setName(wxWindow* w, const wxString& name) {
     if (w && w->GetToolTipText().empty()) w->SetToolTip(name);
 }
 
+wxString nameOf(wxWindow* w) { return w ? w->GetToolTipText() : wxString(); }
+
 void setDescription(wxWindow*, const wxString&) {}
 
 void setValue(wxWindow*, const wxString&) {}

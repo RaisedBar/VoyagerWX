@@ -242,7 +242,7 @@ messages on the editor's MIDI channel are used.
   It also shows where each field is stored and its CC.
 - Knobs are shown as the Voyager's display shows them: 0-255, or -128 to +127 for the bipolar
   ones (oscillator 2 / 3 frequency, filter spacing, filter envelope amount). The value stored
-  is 16-bit; the sliders move in 1/256 steps and *All parameters* edits the full value.
+  is 16-bit; the number boxes move in 1/256 steps and *All parameters* edits the full value.
 - With **Live** checked, front-panel controls are sent at once as CCs (14-bit for knobs).
   Settings without a CC, and the name, are sent as a **panel dump** 0.4 s after you stop
   changing them. A panel dump replaces the Voyager's current sound with the editor's, so the
@@ -251,9 +251,12 @@ messages on the editor's MIDI channel are used.
 - **Get / Send panel** (Ctrl+G / Ctrl+T) transfer the current sound with SysEx (`05` / `02`).
   Sending does not overwrite a stored preset.
 - **Init** loads the initialization parameters from Appendix C.
-- Double-click a slider, or press Delete while it has focus, to reset it to its Appendix C value.
+- Numbers are edited in number boxes: type a value and press Enter or Tab, or use Up / Down (by 1), Page Up / Page Down
+  (larger steps), Ctrl+Home / Ctrl+End (minimum, maximum) and Ctrl+Delete (Appendix C value).
 - Ctrl+1 to Ctrl+8 go to the editor pages (Cmd on macOS); Ctrl+E / Ctrl+L switch to the
-  Editor / Librarian and move focus into them.
+  Editor / Librarian. These keys, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down and Ctrl+Page Up say
+  the page's name ("Mixer page"), then about 0.3 s later show it and focus the control last used
+  on it (`src/app/AccessibleNotebook.*`).
 
 ### Accessibility
 
@@ -267,7 +270,8 @@ and labels with Alt-key mnemonics placed directly before their controls.
   "Filter". Its description gives the range and how it is sent, e.g. "Range 0 to 255. CC 19
   and 51." or "6 choices. Sent with a panel dump.", plus notes where the documentation is
   incomplete.
-- Sliders report the displayed value ("+64", "128") as their accessible value.
+- Knobs are number boxes, not sliders, so screen readers read the actual value ("64", "128")
+  rather than a percentage. The box that takes focus carries the parameter's name.
 - **Context help (F1)** for the item with focus, shown as an HTML page in a `wxWebView` (Edge
   WebView2 on Windows, WebKit on macOS), so screen readers use browse mode: H moves between
   headings, L and I between lists and items, and Escape returns to the item. Without a web view
@@ -332,10 +336,10 @@ and labels with Alt-key mnemonics placed directly before their controls.
   fields share a bit, all inside the 125 bytes), the dump layout against cells of Moog's tables,
   packing, parsing, the bank decoder, CC conversion, the library files, the transfer queue, the
   connection monitor and port matching. There are no GUI tests.
-- On the development machine Windows Smart App Control blocks unsigned executables and DLLs,
-  including the wxWidgets DLLs vcpkg copies next to the exe. The tests were run with g++ 13
-  (with AddressSanitizer and UndefinedBehaviorSanitizer) under WSL, and the Windows build was
-  compiled with MSVC at warning level 4 without warnings.
+- The Windows Release build was driven with real key presses on 2026-12-22 (page switching, number
+  boxes) and passed the accessibility audit.
+- Windows Smart App Control, when on, blocks unsigned executables and DLLs, including the wxWidgets
+  DLLs vcpkg copies next to the exe. The core tests can then be run with g++ under WSL.
 
 ### Places where the documentation is incomplete or ambiguous
 
