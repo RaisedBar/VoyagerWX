@@ -44,6 +44,7 @@ private:
     void fileOpen();
     bool fileSave(bool saveAs);
     void importIntoBank();
+    void mergeLibrary();
     void exportBank();
     void importPreset();
     void exportPreset();

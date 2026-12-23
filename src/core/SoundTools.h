@@ -17,6 +17,8 @@ const std::vector<std::vector<std::string>>& copyGroups();
 // Copies every setting of group 'from' to the setting of the same name in 'to' (group names as
 // in ParamDef::group, both of one kind). Returns false, changing nothing, for other groups.
 bool copyGroup(Preset& p, const std::string& from, const std::string& to);
+// The same, from another sound ('from' and 'to' can then be the same group).
+bool copyGroup(Preset& p, const Preset& source, const std::string& from, const std::string& to);
 
 // What the group does, e.g. "Pot map 1: velocity attack to volume release, 50%".
 std::string groupSummary(const Preset& p, const std::string& group);

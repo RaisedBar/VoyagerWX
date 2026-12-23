@@ -278,7 +278,7 @@ messages on the editor's MIDI channel are used.
   reminder; a changed control on the Voyager, or Send panel, ends the comparison first. Exporting and
   storing always use the edited sound.
 - **Copy Pot Map or Axis** (Edit menu, Ctrl+Shift+P, on the Editor tab) copies every setting of one pot
-  map onto another, or of one touch surface axis (X, Y or A) onto another. The lists say what each one
+  map onto another, or of one touch surface axis (X, Y or A) onto another, from this sound or a library preset. The lists say what each one
   does now, and *Copy to* offers only the same kind.
 - **Randomise** (Edit menu, Ctrl+R, on the Editor tab) changes the settings of the sections you check, by
   10, 25, 50 or 100 percent. It leaves alone the volumes, name, category, Performance page, external
@@ -335,6 +335,8 @@ and labels with Alt-key mnemonics placed directly before their controls.
   says how many were found; Enter or Down moves to it. **Sort by** orders the list by location, name,
   or category and then name. The presets keep their locations, and selected presets stay selected
   while they are shown.
+- **Favourites:** Ctrl+D in the list (or *Toggle favourite*) marks the selected presets, and **Favourites
+  only** (Alt+L) lists just those. The word "favourite" in *Find* works too.
 - **Fetch selected / Fetch shown** read presets one at a time (`06 nn`). **Fetch bank dump**
   asks for all 128 presets of the shown bank in one message (`04`, about 18.7 KB, 6 seconds over
   MIDI); see *Limitations* about its format.
@@ -366,6 +368,10 @@ and labels with Alt-key mnemonics placed directly before their controls.
 - **File > Open Library** reads such files back into their banks. Files without markers (from
   other tools) go into the shown bank. All-presets dumps in a file fill that bank, and a file
   holding only a panel dump is loaded into the editor.
+  Favourites are kept in further marker messages (`F0 7D 56 59 46 bank preset F7`).
+- **File > Merge Library** adds the presets of another file without replacing any: each goes to its own slot
+  if that is empty, or else to the first empty one (of its bank first). Presets already in the library with
+  the same name and settings are skipped. The result is spoken.
 - **File > Export Bank** writes the shown bank without a marker, for sending with other SysEx
   tools: the Voyager stores the presets in its current bank. **Import into Bank** adds a file's
   presets to the shown bank, keeping their preset numbers.
@@ -451,7 +457,7 @@ and labels with Alt-key mnemonics placed directly before their controls.
 - **Bank of unsolicited dumps:** see above; the dump does not say.
 - **No acknowledgement:** without *Verify writes*, a write that did not arrive (RECEIVE PRESETS
   off, wrong device ID) goes unnoticed.
-- **Slot editing:** no drag-and-drop or favourites; sorting changes the list, not the
+- **Slot editing:** no drag-and-drop; sorting changes the list, not the
   presets' locations; *Open* replaces the
   library.
 - **Transfers are sequential.** A failed transfer is logged and skipped.

@@ -57,13 +57,17 @@ const std::vector<std::vector<std::string>>& copyGroups() {
 }
 
 bool copyGroup(Preset& p, const std::string& from, const std::string& to) {
+    const Preset source = p;
+    return copyGroup(p, source, from, to);
+}
+
+bool copyGroup(Preset& p, const Preset& source, const std::string& from, const std::string& to) {
     const auto has = [](const std::vector<std::string>& kind, const std::string& g) {
         return std::find(kind.begin(), kind.end(), g) != kind.end();
     };
     const auto& kinds = copyGroups();
     if (std::none_of(kinds.begin(), kinds.end(), [&](const auto& k) { return has(k, from) && has(k, to); }))
         return false;
-    const Preset source = p;
     for (const ParamDef& d : ParamTable::instance().all())
         if (!d.hidden && d.group == from)
             if (const ParamDef* target = inGroup(to, d.name)) p.set(*target, source.get(d));

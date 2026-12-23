@@ -61,6 +61,10 @@ Bytes libraryMarker(int bank) {
     return {kStart, kNonCommercial, kMarker[0], kMarker[1], kMarker[2], b7(bank), kEnd};
 }
 
+Bytes favouriteMarker(int bank, int program) {
+    return {kStart, kNonCommercial, kMarker[0], kMarker[1], 'F', b7(bank), b7(program), kEnd};
+}
+
 Bytes packBits(const Bytes& data, size_t packedSize) {
     Bytes out(packedSize, 0);
     const size_t bits = data.size() * 8;
@@ -179,6 +183,12 @@ std::optional<Message> parse(const Bytes& m) {
     if (m[1] == kNonCommercial && m.size() == 7 && m[2] == kMarker[0] && m[3] == kMarker[1] && m[4] == kMarker[2]) {
         msg.kind = Kind::LibraryMarker;
         msg.bank = m[5];
+        return msg;
+    }
+    if (m[1] == kNonCommercial && m.size() == 8 && m[2] == kMarker[0] && m[3] == kMarker[1] && m[4] == 'F') {
+        msg.kind = Kind::FavouriteMarker;
+        msg.bank = m[5];
+        msg.program = m[6];
         return msg;
     }
     if (m.size() < 6 || m[1] != kMoog || m[2] != kVoyager) return msg;  // Unknown

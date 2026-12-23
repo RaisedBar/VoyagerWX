@@ -26,6 +26,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref GTI g);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, int m, IntPtr w, StringBuilder l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] static extern IntPtr SendText(IntPtr h, int m, IntPtr w, string l);
+  public static void SetText(IntPtr h, string t) { SendText(h, 0xC, IntPtr.Zero, t); }
   public static string Text(IntPtr h) { var b = new StringBuilder(500000); SendMessageW(h, 0xD, (IntPtr)b.Capacity, b); return b.ToString(); }
   public static IntPtr Focus() { uint p; var g = new GTI(); g.cb = Marshal.SizeOf(typeof(GTI)); GetGUIThreadInfo(GetWindowThreadProcessId(GetForegroundWindow(), out p), ref g); return g.focus; }
 }
@@ -148,6 +150,31 @@ try {
     Send-Key '{ENTER}'
     Wait-For 'write and verify' { Logged 'wrote and verified 1 preset.' }
     Wait-For 'it is in bank B on the synth' { (Sim 'name 1 0').name -eq 'Renamed' -and (Sim 'name 0 0').name -eq 'Sim A001' }
+
+    # ---- Library files ----
+    function File-Dialog($name) {
+        Wait-For 'file dialog' { (Focus-Name) -like 'File name*' }
+        [Win]::SetText([Win]::Focus(), $name); Send-Key '{ENTER}'
+    }
+    Mark; Send-Key '^f{ENTER}'; Send-Key '^d'
+    Wait-For 'Ctrl+D makes a favourite' { Logged 'B001 Renamed, favourite.' }
+    Mark; Send-Key '^+s'; File-Dialog "$backup\library.syx"
+    Wait-For 'the library is saved' { Logged 'Saved 131 presets' }
+    Send-Key '^n'; Send-Key '%o{HOME}'
+    Wait-For 'a new library is empty' { (Find-Control 'SysListView32' '*none found') -ne [IntPtr]::Zero }
+    Mark; Send-Key '^o'; File-Dialog "$backup\library.syx"
+    Wait-For 'the library is opened' { Logged 'Opened library.syx: 131 presets.' }
+    Send-Key '^f{DEL}'; Send-Key '%l'
+    Wait-For 'the favourite was saved' { (Find-Control 'SysListView32' 'Preset slots, 1 favourite') -ne [IntPtr]::Zero }
+    Send-Key '%l'
+    Mark; Send-Key '%f'; Send-Key 'm'; File-Dialog "$backup\library.syx"
+    Wait-For 'merging the same library adds nothing' { Logged 'Merged library.syx: 0 presets added, 131 already in the library.' }
+    Send-Key '^e'; Start-Sleep -Milliseconds 600; Mark; Send-Key '^+p'
+    Wait-For 'Copy Pot Map opens' { (Focus-Name) -eq 'Copy from' }
+    Send-Key '+{TAB}'; Wait-For 'From preset' { (Focus-Name) -eq 'From preset' }
+    Send-Key 'b001'; Send-Key '{TAB}'; Send-Key '{ENTER}'
+    Wait-For 'a pot map comes from the library' { Logged 'Pot map 1 of B001 Renamed' }
+    Send-Key '^l'; Start-Sleep -Milliseconds 700; Send-Key '^f'; Send-Key 'b001{ENTER}'
 
     # ---- Faults ----
     [void](Sim 'fault corrupt'); Mark; Press 'Send selected*'

@@ -409,13 +409,28 @@ int EditorPanel::applyEdit(const vy::Preset& p) {
 void EditorPanel::copyGroupDialog() {
     if (blockWhileComparing()) return;
     std::vector<std::string> groups;
-    wxArrayString items;
-    for (const auto& kind : vy::copyGroups())
-        for (const auto& g : kind) {
-            groups.push_back(g);
-            items.Add(U8(vy::groupSummary(preset_, g)));
-        }
+    for (const auto& kind : vy::copyGroups()) groups.insert(groups.end(), kind.begin(), kind.end());
+    const auto summaries = [&](const vy::Preset& p) {
+        wxArrayString a;
+        for (const auto& g : groups) a.Add(U8(vy::groupSummary(p, g)));
+        return a;
+    };
+    const wxArrayString items = summaries(preset_);
+    // The sound to copy from: this one, or a preset in the library.
+    wxArrayString presets;
+    std::vector<int> slots{-1};
+    presets.Add("This sound");
+    if (library_)
+        for (int i = 0; i < vy::kNumSlots; ++i)
+            if (library_->slot(i).hasData) {
+                slots.push_back(i);
+                presets.Add(U8(vy::Library::slotLabel(i) + " " + library_->slot(i).name));
+            }
     wxDialog dlg(this, wxID_ANY, "Copy Pot Map or Axis");
+    auto* presetLabel = new wxStaticText(&dlg, wxID_ANY, "From &preset:");
+    auto* preset = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1), presets);
+    a11y::setName(preset, "From preset");
+    preset->SetSelection(0);
     auto* fromLabel = new wxStaticText(&dlg, wxID_ANY, "Copy &from:");
     auto* from = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1), items);
     a11y::setName(from, "Copy from");
@@ -426,6 +441,8 @@ void EditorPanel::copyGroupDialog() {
     auto* buttons = dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL);
     if (auto* ok = dynamic_cast<wxButton*>(dlg.FindWindow(wxID_OK))) ok->SetLabel("&Copy");
     auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(presetLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+    sizer->Add(preset, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(12));
     sizer->Add(fromLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
     sizer->Add(from, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(12));
     sizer->Add(toLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
@@ -434,7 +451,8 @@ void EditorPanel::copyGroupDialog() {
     sizer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));
     dlg.SetSizerAndFit(sizer);
 
-    // "Copy to" offers the others of the same kind only.
+    const auto slot = [&] { return slots[static_cast<size_t>(std::max(0, preset->GetSelection()))]; };
+    // "Copy to" offers the same kind only: the others, or all of them from another preset.
     std::vector<size_t> targets;
     auto update = [&] {
         const size_t source = static_cast<size_t>(std::max(0, from->GetSelection()));
@@ -444,13 +462,15 @@ void EditorPanel::copyGroupDialog() {
         for (const auto& kind : vy::copyGroups()) {
             if (source >= first && source < first + kind.size())
                 for (size_t i = first; i < first + kind.size(); ++i)
-                    if (i != source) {
+                    if (i != source || slot() >= 0) {
                         targets.push_back(i);
                         to->Append(items[i]);
                     }
             first += kind.size();
         }
-        to->SetSelection(0);
+        // From another preset, start with the same pot map or axis here.
+        const auto same = std::find(targets.begin(), targets.end(), source);
+        to->SetSelection(same == targets.end() ? 0 : static_cast<int>(same - targets.begin()));
     };
     // Start with the kind on the page shown.
     const int shown = book_->GetSelection();
@@ -458,9 +478,18 @@ void EditorPanel::copyGroupDialog() {
     from->SetSelection(axes ? static_cast<int>(vy::copyGroups().front().size()) : 0);
     update();
     from->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { update(); });
+    preset->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) {
+        const int sel = from->GetSelection();
+        from->Set(slot() >= 0 ? summaries(library_->slot(slot()).preset) : items);
+        from->SetSelection(sel);
+        update();
+    });
+    help::set(preset, "From preset",
+              "The sound to copy from: the one in the editor, or a preset in the library. Type its location, such as "
+              "B015, to move through the list. The preset copied from is not changed.");
     help::set(&dlg, "Copy Pot Map or Axis",
               "Copies every setting of one pot map onto another pot map, or of one touch surface axis (X, Y or A) onto "
-              "another axis. For an axis that includes its MIDI control number, so both axes then send the same "
+              "another axis. The pot map or axis can also come from a preset in the library. For an axis that includes its MIDI control number, so both axes then send the same "
               "controller until you change one. With Live on, the Voyager changes too. Ctrl+Z undoes the whole copy.");
     help::set(from, "Copy from", "The pot map or axis to copy, with what it does now. It is not changed.");
     help::set(to, "Copy to",
@@ -473,12 +502,16 @@ void EditorPanel::copyGroupDialog() {
     const std::string target = groups[targets[static_cast<size_t>(std::max(0, to->GetSelection()))]];
     if (blockWhileComparing()) return;
     vy::Preset p = preset_;
-    vy::copyGroup(p, source, target);
+    const int other = slot();
+    vy::copyGroup(p, other >= 0 ? library_->slot(other).preset : preset_, source, target);
+    // "Pot map 1", or "Pot map 1 of B015 Fly Bass".
+    const wxString what = U8(source) + (other >= 0 ? " of " + U8(vy::Library::slotLabel(other) + " " + library_->slot(other).name)
+                                                   : wxString());
     const int count = applyEdit(p);
     if (count == 0)
-        ctx_.announceStatus(U8(target) + " already has the same settings as " + U8(source) + ".", false);
+        ctx_.announceStatus(U8(target) + " already has the same settings as " + what + ".", false);
     else
-        ctx_.announceStatus(U8(source) + " copied to " + U8(target) +
+        ctx_.announceStatus(what + " copied to " + U8(target) +
                                 wxString::Format(", %d %s changed.", count, count == 1 ? "setting" : "settings"),
                             false);
 }

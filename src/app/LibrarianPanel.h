@@ -32,6 +32,7 @@ public:
     bool openLibrary(const wxString& path);
     bool saveLibrary(const wxString& path);
     bool importIntoBank(const wxString& path);  // add a file's presets to the target bank
+    bool mergeLibrary(const wxString& path);    // add a file's presets without replacing any
     bool exportBank(const wxString& path);      // the target bank, for other SysEx tools
 
     // Dumps the synth sent on its own (SEND PRESET(S) in Master Mode).
@@ -54,6 +55,7 @@ private:
     void loadIntoEditor();
     void storeFromEditor();
     void rename();
+    void toggleFavourite();
     void clearSlots();
     void copy();
     void paste();
@@ -75,6 +77,7 @@ private:
     wxChoice* bankFilter_ = nullptr;
     wxTextCtrl* search_ = nullptr;
     wxChoice* sort_ = nullptr;
+    wxCheckBox* favouritesOnly_ = nullptr;
     TableView* list_ = nullptr;
     std::vector<int> rows_;  // the slot on each row of the list, from vy::findSlots
     wxString listName_;

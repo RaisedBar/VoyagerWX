@@ -20,6 +20,7 @@ enum {
     ID_GetPanel,
     ID_SendPanel,
     ID_ImportBank,
+    ID_MergeLibrary,
     ID_ExportBank,
     ID_ImportPreset,
     ID_ExportPreset,
@@ -61,6 +62,7 @@ MainFrame::MainFrame()
     a11y::setName(book_, "Main");
     editor_ = new EditorPanel(book_, ctx_);
     librarian_ = new LibrarianPanel(book_, ctx_, *editor_);
+    editor_->setLibrary(&librarian_->library());
     book_->AddPage(editor_, "Editor", true);
     book_->AddPage(librarian_, "Librarian");
     book_->setInitialFocus(librarian_, librarian_->listControl());
@@ -124,6 +126,7 @@ void MainFrame::buildMenu() {
     file->Append(wxID_SAVE, "&Save Library\tCtrl+S");
     file->Append(wxID_SAVEAS, "Save Library &As...\tCtrl+Shift+S");
     file->AppendSeparator();
+    file->Append(ID_MergeLibrary, "&Merge Library...", "Add the presets of a library file to this one, without replacing any");
     file->Append(ID_ImportBank, "Import into &Bank...", "Add the presets of a .syx file to the bank shown in the librarian");
     file->Append(ID_ExportBank, "E&xport Bank...", "Save the shown bank as a .syx file for other SysEx tools");
     file->AppendSeparator();
@@ -186,6 +189,7 @@ void MainFrame::buildMenu() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { fileSave(false); }, wxID_SAVE);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { fileSave(true); }, wxID_SAVEAS);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { importIntoBank(); }, ID_ImportBank);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { mergeLibrary(); }, ID_MergeLibrary);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { exportBank(); }, ID_ExportBank);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { importPreset(); }, ID_ImportPreset);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { exportPreset(); }, ID_ExportPreset);
@@ -266,7 +270,7 @@ void MainFrame::showShortcuts() {
         "  Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+Page Down, Ctrl+Page Up): next and previous tab\r\n"
         "  Ctrl+Z, Ctrl+Y: undo and redo changes to the editor's sound (on the Editor tab)\r\n"
         "  F6: compare the edited sound with the original, and back (on the Editor tab)\r\n"
-        "  Ctrl+Shift+P: copy a pot map or touch surface axis onto another (on the Editor tab)\r\n"
+        "  Ctrl+Shift+P: copy a pot map or touch surface axis, also from a library preset (on the Editor tab)\r\n"
         "  Ctrl+R: randomise settings (on the Editor tab)\r\n"
         "  Ctrl+F: find a setting and go to it (Editor tab); find presets (Librarian tab)\r\n"
         "  Ctrl+G: get the Voyager's panel; Ctrl+T: send the panel\r\n"
@@ -280,14 +284,15 @@ void MainFrame::showShortcuts() {
         "  Alt+L: Live; Alt+O: Follow preset changes\r\n"
         "\r\n"
         "Librarian tab\r\n"
-        "  Alt+O: Show; Alt+D: Find; Alt+Y: Sort by; Alt+B: select the bank before transfers; Alt+R: verify writes\r\n"
+        "  Alt+O: Show; Alt+D: Find; Alt+Y: Sort by; Alt+L: Favourites only\r\n"
+        "  Alt+B: select the bank before transfers; Alt+R: verify writes\r\n"
         "\r\n"
         "Librarian Find box\r\n"
         "  Enter or Down: move to the presets found\r\n"
         "\r\n"
         "Librarian list\r\n"
         "  Enter: edit the selected preset\r\n"
-        "  Ctrl+C, Ctrl+V: copy and paste; Delete: clear; F2: rename\r\n"
+        "  Ctrl+C, Ctrl+V: copy and paste; Delete: clear; F2: rename; Ctrl+D: favourite, on or off\r\n"
         "\r\n"
         "Number boxes\r\n"
         "  Type a value and press Enter or Tab, or Up and Down: change by 1; Page Up / Page Down: larger steps\r\n"
@@ -681,6 +686,12 @@ void MainFrame::importIntoBank() {
                      "", "", kSyxWildcard, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dlg.ShowModal() != wxID_OK) return;
     if (librarian_->importIntoBank(dlg.GetPath())) book_->SetSelection(1);
+}
+
+void MainFrame::mergeLibrary() {
+    wxFileDialog dlg(this, "Merge library", "", "", kSyxWildcard, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (dlg.ShowModal() != wxID_OK) return;
+    if (librarian_->mergeLibrary(dlg.GetPath())) book_->SetSelection(1);
 }
 
 void MainFrame::exportBank() {

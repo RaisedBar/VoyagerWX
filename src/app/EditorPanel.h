@@ -11,6 +11,7 @@
 
 #include "AccessibleNotebook.h"
 #include "EditHistory.h"
+#include "Library.h"
 #include "ParamControls.h"
 #include "Preset.h"
 #include "SysEx.h"
@@ -44,6 +45,8 @@ public:
     void toggleCompare();
     // Find Setting (Ctrl+F): search the settings by name and go to one.
     void findSettingDialog();
+    // The library that Copy Pot Map or Axis can copy from.
+    void setLibrary(const vy::Library* library) { library_ = library; }
     // Copy a pot map or touch surface axis onto another (Ctrl+Shift+P).
     void copyGroupDialog();
     // Randomise (Ctrl+R): change the settings of the chosen sections at random.
@@ -97,6 +100,7 @@ private:
     void announceCc(const vy::ParamDef* def, int value, int cc, int ccValue);
 
     AppContext& ctx_;
+    const vy::Library* library_ = nullptr;
     vy::Preset preset_;
     PresetModel model_{*this};
     wxString origin_ = "Init";

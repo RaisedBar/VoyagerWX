@@ -368,6 +368,62 @@ static void testFindSlots() {
     CHECK(categoryName(lib.slot(5)) == "vox" && categoryName(lib.slot(0)).empty());
 }
 
+static void testFavouritesAndMerge() {
+    const auto named = [](const char* name, int cutoff) {
+        Preset p = Preset::makeInit();
+        p.setName(name);
+        p.set(P::FilterCutoff, cutoff);
+        return p;
+    };
+    // Favourites are saved in the library file, and other tools' files have none.
+    Library lib;
+    lib.setPreset(0, named("One", 1), false);
+    lib.setPreset(130, named("Two", 2), false);
+    lib.slot(130).favourite = true;
+    Library again;
+    auto r = again.loadSyx(lib.saveSyx(0), 0);
+    CHECK(r.presets == 2 && r.ignored == 0 && again.slot(130).favourite && !again.slot(0).favourite);
+    again.loadSyx(sysex::favouriteMarker(6, 127), 0);
+    CHECK(!again.slot(895).favourite);  // an empty slot cannot be one
+    CHECK(findSlots(lib, -1, "", SlotSort::Location, true) == std::vector<int>({130}));
+    CHECK(findSlots(lib, 0, "", SlotSort::Location, true).empty());
+    CHECK(findSlots(lib, -1, "favourite", SlotSort::Location) == std::vector<int>({130}));
+    // The same preset fetched again stays a favourite; another one does not become one.
+    lib.setPreset(130, named("Two", 99), false);
+    CHECK(lib.slot(130).favourite);
+    lib.setPreset(130, named("Other", 2), false);
+    CHECK(!lib.slot(130).favourite);
+
+    // Merge: own slot, taken slot, duplicate, and a duplicate that is a favourite in the other file.
+    Library a, b;
+    a.setPreset(0, named("A one", 1), false);
+    a.setPreset(1, named("Shared", 5), false);
+    b.setPreset(0, named("B one", 1), false);
+    b.setPreset(2, named("B three", 3), false);
+    b.setPreset(200, named("Shared", 5), false);
+    b.slot(200).favourite = true;
+    b.slot(2).favourite = true;
+    auto m = mergeLibrary(a, b);
+    CHECK(m.added == 2 && m.moved == 1 && m.duplicates == 1 && m.noRoom == 0 && m.favourites == 1);
+    CHECK(a.slot(0).name == "A one" && a.slot(2).name == "B three" && a.slot(2).favourite && a.slot(2).modified);
+    CHECK(a.slot(3).name == "B one" && a.slot(1).favourite && !a.slot(200).hasData && a.filledCount() == 4);
+    m = mergeLibrary(a, b);
+    CHECK(m.added == 0 && m.duplicates == 3 && a.filledCount() == 4);
+    // A full bank spills into another, and a full library takes no more; nothing is replaced.
+    Library full, more;
+    for (int i = 0; i < kNumSlots - 1; ++i) full.setPreset(i, named("Full", i), false);
+    more.setPreset(0, named("New 1", 1), false);
+    more.setPreset(1, named("New 2", 1), false);
+    m = mergeLibrary(full, more);
+    CHECK(m.added == 1 && m.moved == 1 && m.noRoom == 1);
+    CHECK(full.slot(kNumSlots - 1).name == "New 1" && full.slot(0).name == "Full");
+
+    // A pot map from another sound, onto the same one here.
+    Preset p = Preset::makeInit(), q = Preset::makeInit();
+    q.set(P::PotMap2Dest, 25);
+    CHECK(copyGroup(p, q, "Pot map 2", "Pot map 2") && p.get(P::PotMap2Dest) == 25);
+}
+
 static void testTransferQueue() {
     std::vector<Bytes> sent;
     TransferQueue q([&](const Bytes& b) {
@@ -756,6 +812,7 @@ int main() {
     testCcParser();
     testLibrary();
     testFindSlots();
+    testFavouritesAndMerge();
     testTransferQueue();
     testSentAndKeepAlive();
     testAssembler();

@@ -48,13 +48,14 @@ enum class Kind {
     Request,        // a dump request (e.g. from another editor)
     OtherVoyager,   // a Voyager message this editor does not decode (e.g. OS update data)
     LibraryMarker,  // "the following presets belong to bank n" (this editor's library files)
+    FavouriteMarker,  // "preset n of bank b is a favourite" (this editor's library files)
 };
 
 struct Message {
     Kind kind = Kind::Unknown;
     uint8_t deviceId = 0;
     uint8_t command = 0;
-    int bank = -1;     // LibraryMarker only
+    int bank = -1;     // the markers only
     int program = -1;  // PresetDump / preset request: 0-127
     Bytes data;        // PanelDump / PresetDump: the 125-byte sound
     // BankDump: the decoded presets (128 when bankDecoded), and how they were found.
@@ -73,6 +74,8 @@ Bytes panelDump(uint8_t dev, const Bytes& data);
 Bytes presetDump(uint8_t dev, int program, const Bytes& data);
 // Marks the start of a bank in this editor's library files (ignored by the Voyager).
 Bytes libraryMarker(int bank);
+// Marks a favourite in this editor's library files (ignored by the Voyager): F0 7D 'V' 'Y' 'F' bank preset F7.
+Bytes favouriteMarker(int bank, int program);
 
 // Parse one complete SysEx message (F0 ... F7).
 std::optional<Message> parse(const Bytes& msg);

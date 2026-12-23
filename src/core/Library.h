@@ -21,6 +21,7 @@ struct Slot {
     Preset preset;
     std::string name;
     bool modified = false;  // changed locally since last sync with the synth / file
+    bool favourite = false; // kept in this editor's library files only
 };
 
 struct SyxLoadResult {
@@ -47,6 +48,7 @@ public:
     Slot& slot(int index) { return slots_.at(static_cast<size_t>(index)); }
     const Slot& slot(int index) const { return slots_.at(static_cast<size_t>(index)); }
 
+    // A favourite stays one only if the new preset has the same name (such as when fetched again).
     void setPreset(int index, const Preset& p, bool modified);
     void setName(int index, const std::string& name);
     void clear(int index);
@@ -80,7 +82,21 @@ enum class SlotSort { Location, Name, Category };
 // ignored; empty slots are left out). By location, by name (A to Z, case ignored), or by category
 // (A to Z) and then name. Presets without a name come after the named ones, empty slots last;
 // equals stay in location order.
-std::vector<int> findSlots(const Library& lib, int bank, const std::string& query, SlotSort sort);
+// "favourite" as a word finds the favourites, and 'favouritesOnly' leaves out all others.
+std::vector<int> findSlots(const Library& lib, int bank, const std::string& query, SlotSort sort,
+                           bool favouritesOnly = false);
+
+struct MergeResult {
+    int added = 0;       // copied in, 'moved' of them to another slot because theirs was taken
+    int moved = 0;
+    int duplicates = 0;  // the same sound and name was already in the library
+    int noRoom = 0;      // no empty slot was left
+    int favourites = 0;  // duplicates that became favourites because the other file has them so
+};
+// Adds the presets of 'from' to 'into' without replacing any: each goes to its own slot if that is
+// empty, or else to the first empty slot of its bank, or else of the library. Presets keeping their
+// own slot are placed first.
+MergeResult mergeLibrary(Library& into, const Library& from);
 
 bool readFileBytes(const std::string& path, Bytes& out, std::string& error);
 bool writeFileBytes(const std::string& path, const Bytes& data, std::string& error);

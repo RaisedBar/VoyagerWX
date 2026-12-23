@@ -51,7 +51,10 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     sort_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sorts);
     sort_->SetSelection(0);
     a11y::setName(sort_, "Sort by");
-    top->Add(sort_, 0);
+    top->Add(sort_, 0, wxRIGHT, FromDIP(12));
+    favouritesOnly_ = new wxCheckBox(this, wxID_ANY, "Favourites on&ly");
+    top->Add(favouritesOnly_, 0, wxALIGN_CENTER_VERTICAL);
+    favouritesOnly_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { refreshList(); });
     auto* options = new wxBoxSizer(wxHORIZONTAL);
     selectBank_ = new wxCheckBox(this, wxID_ANY, "Select the &bank on the Voyager before transfers");
     selectBank_->SetValue(true);
@@ -108,7 +111,8 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     add("Fetch shown", "Read every shown preset from the Voyager, one at a time",
         [this] {
             if (rows_.empty())
-                ctx_.announceStatus("The list is empty, so there is nothing to fetch. Clear the Find box first.", true);
+                ctx_.announceStatus("The list is empty, so there is nothing to fetch. Clear the Find box and uncheck Favourites only."
+                                    "", true);
             else
                 fetchPresets(rows_);
         });
@@ -125,6 +129,7 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     add("Store editor here", "Copy the sound in the editor into the selected slot", [this] { storeFromEditor(); });
     heading("Slots");
     add("Rename...", "Rename the selected slot", [this] { rename(); });
+    add("Toggle favourite", "Make the selected presets favourites, or stop (Ctrl+D)", [this] { toggleFavourite(); });
     add("Copy", "Copy selected slots", [this] { copy(); });
     add("Paste", "Paste copied slots starting at the selected slot", [this] { paste(); });
     add("Clear", "Empty the selected slots (local only)", [this] { clearSlots(); });
@@ -167,6 +172,10 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
               "The order of the list: by location, by name from A to Z, or by sound category and then name. Empty "
               "slots come last when sorting by name or category. Only the list changes: the presets keep their "
               "locations.");
+    help::set(favouritesOnly_, "Favourites only",
+              "Shows only the presets marked as favourites, in the bank chosen in Show. Ctrl+D in the list, or the "
+              "Toggle favourite button, marks the selected presets or takes the mark away. Favourites are saved in "
+              "the library file; the Voyager does not know about them.");
     help::set(selectBank_, "Select the bank on the Voyager before transfers",
               "The Voyager reads and writes single presets in its current bank only. With this on, the editor first "
               "sends Bank Select and a Program Change, which changes the preset the Voyager is playing. The Voyager "
@@ -181,7 +190,8 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
               "- Ctrl+C and Ctrl+V: copy and paste (into the locations from the selected one on, whatever the "
               "order of the list)\n"
               "- Delete: clear (in the library only)\n"
-              "- F2: rename");
+              "- F2: rename\n"
+              "- Ctrl+D: make the preset a favourite, or stop");
     help::set(gauge_, "Transfer progress", "How far the current transfers have got.");
     help::set(cancel_, "Cancel transfer", "Stops the transfers still waiting (also Esc, MIDI > Cancel Transfers).");
     list_->onActivated = [this] { loadIntoEditor(); };
@@ -191,6 +201,7 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
         else if (e.ControlDown() && e.GetKeyCode() == 'V') paste();
         else if (e.GetKeyCode() == WXK_DELETE || e.GetKeyCode() == WXK_BACK) clearSlots();
         else if (e.GetKeyCode() == WXK_F2) rename();
+        else if (e.GetModifiers() == wxMOD_CONTROL && e.GetKeyCode() == 'D') toggleFavourite();
         // Windows looks for Alt keys only inside the panel holding the focus (the list's own).
         else if (e.GetModifiers() == wxMOD_ALT && e.GetKeyCode() < 128 && wxIsalpha(e.GetKeyCode()))
             return activateMnemonic(this, list_, static_cast<wxChar>(wxToupper(e.GetKeyCode())));
@@ -218,7 +229,8 @@ void LibrarianPanel::focusSearch() {
 
 void LibrarianPanel::moveToList() {
     if (rows_.empty()) {
-        a11y::announce(this, listName_ + ". Change the words in Find.");
+        a11y::announce(this, listName_ + (favouritesOnly_->GetValue() ? ". Uncheck Favourites only, or change the words in Find."
+                                                                    : ". Change the words in Find."));
         return;
     }
     if (list_->selectedRow() < 0) list_->selectRow(0);
@@ -227,7 +239,7 @@ void LibrarianPanel::moveToList() {
 
 void LibrarianPanel::refreshList() {
     std::vector<int> rows = vy::findSlots(lib_, shownBank(), search_->GetValue().utf8_string(),
-                                          static_cast<vy::SlotSort>(sort_->GetSelection()));
+                                          static_cast<vy::SlotSort>(sort_->GetSelection()), favouritesOnly_->GetValue());
     if (rows == rows_) {
         list_->refreshAll();
     } else {
@@ -248,12 +260,14 @@ void LibrarianPanel::refreshList() {
 // While searching, the list's name says how many were found: "Preset slots, 3 found".
 void LibrarianPanel::updateListName() {
     wxString name = "Preset slots";
-    if (!search_->GetValue().Trim().empty()) {
+    const bool searching = !search_->GetValue().Trim().empty(), only = favouritesOnly_->GetValue();
+    if (searching || only) {
         if (!rows_.empty()) {
-            name += wxString::Format(", %zu found", rows_.size());
+            name += searching ? wxString::Format(", %zu found", rows_.size())
+                              : wxString::Format(", %zu %s", rows_.size(), rows_.size() == 1 ? "favourite" : "favourites");
         } else {
             const size_t all = shownBank() < 0 ? 0
-                : vy::findSlots(lib_, -1, search_->GetValue().utf8_string(), vy::SlotSort::Location).size();
+                : vy::findSlots(lib_, -1, search_->GetValue().utf8_string(), vy::SlotSort::Location, only).size();
             name += all ? wxString::Format(", none found in this bank, %zu in all banks", all)
                         : wxString(", none found");
         }
@@ -266,7 +280,7 @@ void LibrarianPanel::updateListName() {
 wxString LibrarianPanel::statusText(int slot) const {
     const vy::Slot& s = lib_.slot(slot);
     if (!s.hasData) return "";
-    return s.modified ? "preset  [modified]" : "preset";
+    return wxString(s.favourite ? "favourite preset" : "preset") + (s.modified ? "  [modified]" : "");
 }
 
 std::vector<int> LibrarianPanel::selectedSlots() const {
@@ -363,6 +377,30 @@ bool LibrarianPanel::importIntoBank(const wxString& path) {
     ctx_.announceStatus(wxString::Format("Imported %zu %s into %s from %s.", found.size(),
                                          found.size() == 1 ? "preset" : "presets", bankName(bank),
                                          wxFileName(path).GetFullName()), false);
+    return true;
+}
+
+bool LibrarianPanel::mergeLibrary(const wxString& path) {
+    vy::Library other;
+    vy::SyxLoadResult loaded;
+    std::string err;
+    if (!other.loadFile(path.utf8_string(), targetBank(), loaded, err)) {
+        wxMessageBox(U8(err), "Merge library", wxOK | wxICON_ERROR, this);
+        return false;
+    }
+    if (loaded.presets == 0) {
+        wxMessageBox("The file has a panel sound but no presets, so nothing was merged. Use File, Import Preset into "
+                     "Editor to load it.", "Merge library", wxOK | wxICON_INFORMATION, this);
+        return false;
+    }
+    const vy::MergeResult r = vy::mergeLibrary(lib_, other);
+    if (r.added || r.favourites) markDirty();
+    wxString text = wxString::Format("Merged %s: %d %s added", wxFileName(path).GetFullName(), r.added,
+                                     r.added == 1 ? "preset" : "presets");
+    if (r.moved) text += wxString::Format(", %d of them in other slots because theirs were taken", r.moved);
+    if (r.duplicates) text += wxString::Format(", %d already in the library", r.duplicates);
+    if (r.noRoom) text += wxString::Format(", %d left out because the library is full", r.noRoom);
+    ctx_.announceStatus(text + ".", r.noRoom > 0);
     return true;
 }
 
@@ -705,6 +743,23 @@ void LibrarianPanel::rename() {
     if (dlg.ShowModal() != wxID_OK) return;
     lib_.setName(slot, dlg.GetValue().utf8_string());
     markDirty();
+}
+
+void LibrarianPanel::toggleFavourite() {
+    std::vector<int> slots;
+    for (int s : selectedSlots())
+        if (lib_.slot(s).hasData) slots.push_back(s);
+    if (slots.empty()) {
+        ctx_.announceStatus("Select one or more slots that contain a preset first.", true);
+        return;
+    }
+    // With a mixed selection, all become favourites.
+    const bool on = std::any_of(slots.begin(), slots.end(), [this](int s) { return !lib_.slot(s).favourite; });
+    for (int s : slots) lib_.slot(s).favourite = on;
+    const wxString what = slots.size() == 1 ? U8(vy::Library::slotLabel(slots.front()) + " " + lib_.slot(slots.front()).name)
+                                            : wxString::Format("%zu presets", slots.size());
+    markDirty();
+    ctx_.announceStatus(what + (on ? ", favourite." : ", not a favourite."), false);
 }
 
 void LibrarianPanel::clearSlots() {
