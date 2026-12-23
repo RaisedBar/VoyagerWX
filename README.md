@@ -86,14 +86,16 @@ open build/macos-xcode/VoyagerEditor.xcodeproj
 ```
 
 From the command line: `cmake --build --preset macos-release` and `ctest --preset macos-tests`.
-The app bundle is `build/macos-xcode/<Configuration>/VoyagerEditor.app`. For distribution, sign
+The app bundle is `build/macos-xcode/<Configuration>/VoyagerEditor.app`. The minimum version is macOS 11. It is set
+in `CMakeLists.txt` for the app and in `cmake/triplets` for the libraries: change them together. For
+distribution, sign
 and notarise it as described in the 3rd Wave Editor's README (*Signing and notarising the macOS
 app*). The bundle identifier is `net.raisedbar.voyager-editor` and must not change after a release.
 
 ### Portable builds on GitHub
 
 `.github/workflows/builds.yml` (*Portable builds*) makes unzip-and-run copies. It runs only when started
-by hand, because it uses the account's GitHub minutes:
+by hand:
 
 ```
 gh workflow run "Portable builds" -f platform=macos-arm64
@@ -468,7 +470,7 @@ and labels with Alt-key mnemonics placed directly before their controls.
   check (or never, with routine checks off).
 - Ports are remembered by name, as in the 3rd Wave Editor, with the same limitation for two
   identical interfaces.
-- **macOS:** never compiled or run (as for the 3rd Wave Editor, it was written without a Mac).
+- **macOS:** it compiles and its core tests pass on GitHub, but the app has never been run on a Mac.
 - **Linux** is not a supported target (`Accessibility_generic.cpp` only sets tooltips).
 - **Windows:** x64 only; unsigned, so SmartScreen and Smart App Control may block it.
 - **Two Windows build definitions:** the checked-in `.sln` / `.vcxproj` files and

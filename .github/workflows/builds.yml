@@ -1,7 +1,6 @@
 # Builds portable (no-install) copies of the editor for Windows and macOS.
 #
-# Runs ONLY when started by hand (Actions > Portable builds > Run workflow), because builds of a
-# private repository use up the account's GitHub minutes, and macOS minutes cost far more than others.
+# Runs only when started by hand (Actions > Portable builds > Run workflow).
 #
 #   - Without a tag: builds the chosen branch and keeps the zips with the run for 5 days.
 #   - With a tag (for example v0.1.0): builds that tag and attaches the zips to its release, replacing
@@ -127,7 +126,7 @@ jobs:
         id: cache
         with:
           path: vcpkg-cache
-          key: vcpkg-macos-${{ matrix.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-macos-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*.cmake') }}
           restore-keys: vcpkg-macos-${{ matrix.arch }}-
 
       - name: Configure
@@ -137,7 +136,27 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: vcpkg-cache
-          key: vcpkg-macos-${{ matrix.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-macos-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*.cmake') }}
+
+      # A library built for a newer macOS than the app can crash on the older ones.
+      - name: Check the libraries' minimum macOS version
+        run: |
+          want=$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[A-Z]*=//p' build/macos-xcode/CMakeCache.txt)
+          checked=0
+          bad=0
+          for lib in build/macos-xcode/vcpkg_installed/${{ matrix.arch }}-osx/lib/*.a; do
+            versions=$(otool -l "$lib" | awk '$1 == "minos" { print $2 }' | sort -u | xargs)
+            echo "$(basename "$lib"): ${versions:-no version}"
+            [ -z "$versions" ] || checked=$((checked + 1))
+            for v in $versions; do
+              if [ "$(printf '%s\n' "$v" "$want" | sort -V | tail -1)" != "$want" ]; then bad=1; fi
+            done
+          done
+          echo "The app needs macOS $want. Libraries checked: $checked."
+          if [ -z "$want" ] || [ "$checked" = 0 ] || [ "$bad" = 1 ]; then
+            echo "::error::A library needs a newer macOS than the app, or none could be checked. See cmake/triplets."
+            exit 1
+          fi
 
       - name: Build
         run: cmake --build --preset macos-release
