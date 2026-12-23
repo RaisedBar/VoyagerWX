@@ -1,0 +1,174 @@
+# Builds portable (no-install) copies of the editor for Windows and macOS.
+#
+# Runs ONLY when started by hand (Actions > Portable builds > Run workflow), because builds of a
+# private repository use up the account's GitHub minutes, and macOS minutes cost far more than others.
+#
+#   - Without a tag: builds the chosen branch and keeps the zips with the run for 5 days.
+#   - With a tag (for example v0.1.0): builds that tag and attaches the zips to its release, replacing
+#     files with the same names.
+#
+# vcpkg builds wxWidgets from source, which is slow; the built packages are cached between runs.
+
+name: Portable builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: What to build (one macOS build is the cheapest check of the Mac code)
+        type: choice
+        options: [macos-arm64, macos-x64, windows, all]
+        default: macos-arm64
+      tag:
+        description: Release tag to build and attach files to (empty = build the branch only)
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag }}
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
+
+jobs:
+  windows:
+    name: Windows x64
+    if: inputs.platform == 'windows' || inputs.platform == 'all'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$env:RUNNER_TEMP\vcpkg"
+          & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          "VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+
+      - uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-windows-x64-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-windows-x64-
+
+      - name: Configure
+        run: cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build
+        run: cmake --build build/ci
+
+      - name: Test
+        run: ctest --test-dir build/ci --output-on-failure
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = if ($env:TAG) { $env:TAG.TrimStart('v') } else { 'test' }
+          $stage = "stage\Voyager Editor"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item build\ci\VoyagerEditor.exe, build\ci\*.dll $stage
+          # The Visual C++ runtime, so nothing needs installing first.
+          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
+          Copy-Item "$($crt.FullName)\*.dll" $stage
+          Copy-Item LICENSE "$stage\LICENSE.txt"
+          Get-ChildItem $stage | Format-Table Name, Length
+          $zip = "VoyagerEditor-$version-windows-x64-portable.zip"
+          Compress-Archive -Path $stage -DestinationPath $zip
+          "ASSET=$zip" >> $env:GITHUB_ENV
+
+      - name: Keep with the run
+        if: inputs.tag == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: ${{ env.ASSET }}
+          retention-days: 5
+
+      - name: Attach to release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$env:TAG" "$env:ASSET" --clobber
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    if: startsWith(inputs.platform, 'macos') || inputs.platform == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.platform == 'all' && '["arm64","x64"]' || (inputs.platform == 'macos-x64' && '["x64"]' || '["arm64"]')) }}
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up vcpkg
+        run: |
+          brew install autoconf autoconf-archive automake libtool pkg-config || true
+          git clone https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+
+      # Saved straight after the packages are built, so that a compile error in the editor does not
+      # throw away the slow part.
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: vcpkg-cache
+          key: vcpkg-macos-${{ matrix.arch }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-macos-${{ matrix.arch }}-
+
+      - name: Configure
+        run: cmake --preset macos-xcode
+
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: vcpkg-cache
+          key: vcpkg-macos-${{ matrix.arch }}-${{ hashFiles('vcpkg.json') }}
+
+      - name: Build
+        run: cmake --build --preset macos-release
+
+      - name: Test
+        run: ctest --test-dir build/macos-xcode -C Release --output-on-failure
+
+      - name: Package
+        run: |
+          version="${TAG#v}"
+          app="build/macos-xcode/Release/VoyagerEditor.app"
+          mkdir -p stage
+          # Give the bundle its display name, then re-sign it (ad hoc) after the rename.
+          ditto "$app" "stage/Voyager Editor.app"
+          codesign --force --deep --sign - "stage/Voyager Editor.app"
+          codesign --verify --deep --strict "stage/Voyager Editor.app"
+          otool -L "stage/Voyager Editor.app/Contents/MacOS/VoyagerEditor"
+          zip="VoyagerEditor-${version:-test}-macos-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent "stage/Voyager Editor.app" "$zip"
+          echo "ASSET=$zip" >> "$GITHUB_ENV"
+
+      - name: Keep with the run
+        if: inputs.tag == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: ${{ env.ASSET }}
+          retention-days: 5
+
+      - name: Attach to release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$ASSET" --clobber

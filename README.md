@@ -88,8 +88,21 @@ open build/macos-xcode/VoyagerEditor.xcodeproj
 From the command line: `cmake --build --preset macos-release` and `ctest --preset macos-tests`.
 The app bundle is `build/macos-xcode/<Configuration>/VoyagerEditor.app`. For distribution, sign
 and notarise it as described in the 3rd Wave Editor's README (*Signing and notarising the macOS
-app*), after replacing the placeholder bundle identifier `com.example.voyager-editor` in
-`CMakeLists.txt`.
+app*). The bundle identifier is `net.raisedbar.voyager-editor` and must not change after a release.
+
+### Portable builds on GitHub
+
+`.github/workflows/builds.yml` (*Portable builds*) makes unzip-and-run copies. It runs only when started
+by hand, because it uses the account's GitHub minutes:
+
+```
+gh workflow run "Portable builds" -f platform=macos-arm64
+gh workflow run "Portable builds" -f platform=all -f tag=v0.1.0
+```
+
+The first builds the default branch (`--ref` chooses another) for Apple silicon only and keeps the zip with
+the run for 5 days. The second builds a tag for Windows and both kinds of Mac and attaches the zips to its
+release. GitHub offers the workflow only once the file is on the default branch.
 
 ## Solution layout
 

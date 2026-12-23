@@ -110,14 +110,14 @@ if(WIN32)
         COMMENT "Copying WebView2Loader.dll")
 elseif(APPLE)
     target_link_libraries(VoyagerEditor PRIVATE "-framework AppKit")
-    # Change the bundle identifier to your own reverse-DNS name before distributing.
+    # The bundle identifier must not change after a release: macOS ties settings and permissions to it.
     set_target_properties(VoyagerEditor PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "com.example.voyager-editor"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "net.raisedbar.voyager-editor"
         MACOSX_BUNDLE_BUNDLE_NAME "Voyager Editor"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.example.voyager-editor"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "net.raisedbar.voyager-editor"
         XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "NO"
         XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-"   # ad-hoc signing for local builds
     )
