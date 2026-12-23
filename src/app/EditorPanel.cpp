@@ -7,6 +7,7 @@
 #include "AppContext.h"
 #include "ContextHelp.h"
 #include "SoundTools.h"
+#include "TableView.h"
 
 using vy::ParamDef;
 using vy::ParamTable;
@@ -57,7 +58,7 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
     live_->SetToolTip("Front-panel controls are sent at once as MIDI CCs. Settings without a CC (Edit Mode "
                       "settings, the name) are sent as a panel dump when you pause.\nThe Voyager needs "
                       "MIDI IN on and RECEIVE PRESETS enabled.");
-    follow_ = new wxCheckBox(this, wxID_ANY, "&Follow preset changes");
+    follow_ = new wxCheckBox(this, wxID_ANY, "Foll&ow preset changes");
     a11y::setName(follow_, "Follow preset changes on the synth");
     follow_->SetValue(true);
     follow_->SetToolTip("When the Voyager changes preset (it sends a program change), fetch the new sound into "
@@ -129,6 +130,16 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
               "The editor's sections, one per part of the Voyager's panel and Edit Mode, and All parameters. Use Left "
               "and Right to choose a section, or Ctrl and the section's number from anywhere, and Tab to move into it.");
     loadPreset(preset_, "Init", false);
+
+    // Alt+N, G, S, I, L and O for the top row, from the settings pages too: Windows looks for them only
+    // inside the panel holding the focus.
+    Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e) {
+        const int key = e.GetKeyCode();
+        if (e.GetModifiers() == wxMOD_ALT && key < 128 && wxIsalpha(key) &&
+            activateMnemonic(this, book_, static_cast<wxChar>(wxToupper(key))))
+            return;
+        e.Skip();
+    });
 
     // Build parameter pages lazily, when they become visible.
     Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent& e) {

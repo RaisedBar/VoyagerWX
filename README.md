@@ -369,7 +369,13 @@ and labels with Alt-key mnemonics placed directly before their controls.
 - `VoyagerTests` covers the core library (about 4,000 checks): the parameter table (no two
   fields share a bit, all inside the 125 bytes), the dump layout against cells of Moog's tables,
   packing, parsing, the bank decoder, CC conversion, the library files, the transfer queue, the
-  connection monitor and port matching. There are no GUI tests.
+  connection monitor and port matching.
+- **A pretend Voyager** (`tools/voyager_sim.py`, Windows, needs loopMIDI's driver and Python 3) answers on a
+  virtual MIDI port as Moog's documents describe. `pwsh -File tools\sim-test.ps1` drives the Release
+  build against it with real key presses: panel, live edits, fetching, bank dump, verified writes, and
+  missing, slow and wrong replies. With `-Dialogs` it checks that every control in the dialogs has a name.
+  It shares no code with the editor, but it follows the same documents, so it cannot show that they match
+  a real Voyager.
 - The Windows Release build was driven with real key presses on 2026-12-22 (page switching, number
   boxes) and passed the accessibility audit.
 - Windows Smart App Control, when on, blocks unsigned executables and DLLs, including the wxWidgets
