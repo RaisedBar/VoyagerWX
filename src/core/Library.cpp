@@ -1,15 +1,24 @@
 #include "Library.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
+#include <tuple>
 
 namespace vy {
 
 namespace {
 std::filesystem::path pathFromUtf8(const std::string& s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
+
+std::string lowerText(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
 }
 }  // namespace
 
@@ -116,6 +125,43 @@ Bytes Library::exportBank(uint8_t deviceId, int bank) const {
         out.insert(out.end(), m.begin(), m.end());
     }
     return out;
+}
+
+std::string categoryName(const Slot& slot) {
+    if (!slot.hasData) return {};
+    return formatValue(ParamTable::instance().get(P::SoundCategory), slot.preset.get(P::SoundCategory));
+}
+
+std::vector<int> findSlots(const Library& lib, int bank, const std::string& query, SlotSort sort) {
+    std::istringstream in(lowerText(query));
+    const std::vector<std::string> words{std::istream_iterator<std::string>(in), {}};
+    std::vector<int> slots;
+    const int first = bank < 0 ? 0 : Library::slotIndex(bank, 0);
+    const int last = bank < 0 ? kNumSlots : first + kPresetsPerBank;
+    for (int i = first; i < last; ++i) {
+        if (!words.empty()) {
+            const Slot& s = lib.slot(i);
+            if (!s.hasData) continue;
+            const std::string text = lowerText(s.name + "\n" + categoryName(s) + "\n" + Library::slotLabel(i));
+            if (!std::all_of(words.begin(), words.end(),
+                             [&](const std::string& w) { return text.find(w) != std::string::npos; }))
+                continue;
+        }
+        slots.push_back(i);
+    }
+    if (sort == SlotSort::Location) return slots;
+    // Empty slots last, then the category (when sorting by it), then unnamed presets last, then the name.
+    using Key = std::tuple<bool, std::string, bool, std::string, int>;
+    std::vector<Key> keys;
+    keys.reserve(slots.size());
+    for (int i : slots) {
+        const Slot& s = lib.slot(i);
+        keys.emplace_back(!s.hasData, sort == SlotSort::Category ? lowerText(categoryName(s)) : std::string(),
+                          s.name.empty(), lowerText(s.name), i);
+    }
+    std::sort(keys.begin(), keys.end());
+    std::transform(keys.begin(), keys.end(), slots.begin(), [](const Key& k) { return std::get<4>(k); });
+    return slots;
 }
 
 bool readFileBytes(const std::string& path, Bytes& out, std::string& error) {

@@ -70,6 +70,18 @@ private:
     std::array<Slot, kNumSlots> slots_{};
 };
 
+// The sound category's name ("bass"), or "" for an empty slot.
+std::string categoryName(const Slot& slot);
+
+enum class SlotSort { Location, Name, Category };
+
+// The slots the librarian lists: those of 'bank' (0-6, or -1 for all), and while 'query' has
+// words, only the presets whose name, category or location ("A001") contain every word (case
+// ignored; empty slots are left out). By location, by name (A to Z, case ignored), or by category
+// (A to Z) and then name. Presets without a name come after the named ones, empty slots last;
+// equals stay in location order.
+std::vector<int> findSlots(const Library& lib, int bank, const std::string& query, SlotSort sort);
+
 bool readFileBytes(const std::string& path, Bytes& out, std::string& error);
 bool writeFileBytes(const std::string& path, const Bytes& data, std::string& error);
 

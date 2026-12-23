@@ -309,6 +309,11 @@ and labels with Alt-key mnemonics placed directly before their controls.
 
 - 7 banks (A-G) of 128 presets, shown as the Voyager shows locations: `A001` - `G128`. *Show*
   selects one bank or all.
+- **Find** (Ctrl+F on the Librarian tab) lists only the presets that contain every word typed, in
+  their name, sound category or location, in the bank chosen in *Show* (or all banks). The list's name
+  says how many were found; Enter or Down moves to it. **Sort by** orders the list by location, name,
+  or category and then name. The presets keep their locations, and selected presets stay selected
+  while they are shown.
 - **Fetch selected / Fetch shown** read presets one at a time (`06 nn`). **Fetch bank dump**
   asks for all 128 presets of the shown bank in one message (`04`, about 18.7 KB, 6 seconds over
   MIDI); see *Limitations* about its format.
@@ -420,7 +425,8 @@ and labels with Alt-key mnemonics placed directly before their controls.
 - **Bank of unsolicited dumps:** see above; the dump does not say.
 - **No acknowledgement:** without *Verify writes*, a write that did not arrive (RECEIVE PRESETS
   off, wrong device ID) goes unnoticed.
-- **Slot editing:** no drag-and-drop, sorting, searching or favourites; *Open* replaces the
+- **Slot editing:** no drag-and-drop or favourites; sorting changes the list, not the
+  presets' locations; *Open* replaces the
   library.
 - **Transfers are sequential.** A failed transfer is logged and skipped.
 

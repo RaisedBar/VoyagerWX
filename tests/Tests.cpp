@@ -325,6 +325,48 @@ static void testLibrary() {
     CHECK(lib4.slot(Library::slotIndex(1, 4)).name == "Preset 5");
 }
 
+static void testFindSlots() {
+    Library lib;
+    const auto& categories = lists::soundCategories();
+    auto put = [&](int slot, const char* name, const char* category) {
+        Preset p = Preset::makeInit();
+        p.setName(name);
+        const auto it = std::find(categories.begin(), categories.end(), category);
+        CHECK(it != categories.end());
+        p.set(P::SoundCategory, static_cast<int>(it - categories.begin()));
+        lib.setPreset(slot, p, false);
+    };
+    put(5, "Fly Bass", "vox");
+    put(130, "bass drop", "synth");
+    put(2, "Aardvark", "vox");
+    put(895, "zing", "bells");
+    put(7, "", "bells");
+    using V = std::vector<int>;
+    const auto loc = SlotSort::Location;
+    // No query: every slot, empty ones too.
+    auto r = findSlots(lib, 1, "  ", loc);
+    CHECK(r.size() == 128 && r.front() == 128 && r.back() == 255);
+    CHECK(findSlots(lib, -1, "", loc).size() == static_cast<size_t>(kNumSlots));
+    // Every word, case ignored, in the name, category or location; empty slots are left out.
+    CHECK(findSlots(lib, -1, "BASS", loc) == V({5, 130}));
+    CHECK(findSlots(lib, -1, "bass  fly", loc) == V({5}));
+    CHECK(findSlots(lib, 1, "bass", loc) == V({130}));
+    CHECK(findSlots(lib, -1, "vox", loc) == V({2, 5}));
+    CHECK(findSlots(lib, -1, "vox bass", loc) == V({5}));
+    CHECK(findSlots(lib, -1, "g128", loc) == V({895}));
+    CHECK(findSlots(lib, -1, "bells", loc) == V({7, 895}));  // a preset without a name is found too
+    CHECK(findSlots(lib, -1, "A001", loc).empty());
+    // By name: unnamed presets after the named ones, then the empty slots in location order.
+    r = findSlots(lib, -1, "", SlotSort::Name);
+    CHECK(r.size() == static_cast<size_t>(kNumSlots));
+    CHECK(V(r.begin(), r.begin() + 7) == V({2, 130, 5, 895, 7, 0, 1}));
+    // By category, then name.
+    r = findSlots(lib, -1, "", SlotSort::Category);
+    CHECK(V(r.begin(), r.begin() + 7) == V({895, 7, 130, 2, 5, 0, 1}));
+    CHECK(findSlots(lib, -1, "bass", SlotSort::Category) == V({130, 5}));
+    CHECK(categoryName(lib.slot(5)) == "vox" && categoryName(lib.slot(0)).empty());
+}
+
 static void testTransferQueue() {
     std::vector<Bytes> sent;
     TransferQueue q([&](const Bytes& b) {
@@ -618,6 +660,7 @@ int main() {
     testBankDecode();
     testCcParser();
     testLibrary();
+    testFindSlots();
     testTransferQueue();
     testSentAndKeepAlive();
     testAssembler();

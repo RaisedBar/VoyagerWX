@@ -35,6 +35,9 @@ public:
     long selectedRow() const;  // first selected row or -1
     std::vector<long> selectedRows() const;
     void selectRow(long row);
+    // Selects exactly these rows and moves the list's focus to the first of them. With none,
+    // clears the selection and puts the focus on the first row, without selecting it.
+    void selectRows(const std::vector<long>& rows);
     wxWindow* control() const { return ctrl_; }
 
     // Notifications
@@ -49,3 +52,10 @@ private:
     long rows_ = 0;
     TextFn text_;
 };
+
+// Does what Alt+key does in a dialog, for the controls under 'page' (not inside 'skip'): presses
+// the button whose label has the mnemonic 'key' (upper case), toggles such a checkbox, or moves
+// to the control after such a label. Returns false if there is none. Windows looks for
+// mnemonics only inside the panel holding the focus (a TableView, or a static box), so a page
+// can call this from its char hook to make its Alt-keys work from anywhere on it.
+bool activateMnemonic(wxWindow* page, wxWindow* skip, wxChar key);

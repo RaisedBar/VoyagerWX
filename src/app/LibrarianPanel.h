@@ -20,6 +20,8 @@ public:
     wxWindow* listControl() const;  // the control to focus when the tab is first shown
     bool dirty() const { return dirty_; }
     const wxString& filePath() const { return path_; }
+    // Ctrl+F on this tab: moves to the Find box.
+    void focusSearch();
     // The bank shown (0-6), or -1 when all banks are shown.
     int shownBank() const;
     // The bank that presets without a bank (files from other tools, unsolicited dumps) go to.
@@ -41,9 +43,8 @@ public:
 
 private:
     std::vector<int> selectedSlots() const;
-    std::vector<int> shownSlots() const;
-    int visibleSlot(long row) const;
-    long visibleCount() const;
+    void updateListName();
+    void moveToList();  // from the Find box
 
     void queueBankSelect(int bank, int program);
     void fetchPresets(const std::vector<int>& slots);
@@ -72,7 +73,11 @@ private:
     std::vector<vy::Slot> clipboard_;
 
     wxChoice* bankFilter_ = nullptr;
+    wxTextCtrl* search_ = nullptr;
+    wxChoice* sort_ = nullptr;
     TableView* list_ = nullptr;
+    std::vector<int> rows_;  // the slot on each row of the list, from vy::findSlots
+    wxString listName_;
     wxCheckBox* selectBank_ = nullptr;
     wxCheckBox* verify_ = nullptr;
     wxGauge* gauge_ = nullptr;

@@ -192,13 +192,20 @@ void MainFrame::buildMenu() {
     // On the Editor tab only, so Ctrl+Z elsewhere does not change the editor's sound unseen.
     auto onEditor = [this] {
         if (book_->GetCurrentPage() == editor_) return true;
-        a11y::announce(this, "Undo, redo, compare and find setting work on the Editor tab. Press Ctrl+E to go there.");
+        a11y::announce(this, "Undo, redo and compare work on the Editor tab. Press Ctrl+E to go there.");
         return false;
     };
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->undo(); }, ID_Undo);
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->redo(); }, ID_Redo);
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->toggleCompare(); }, ID_Compare);
-    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->findSettingDialog(); }, ID_FindSetting);
+    // Ctrl+F: the Find box on the Librarian tab, Find Setting on the Editor tab. The menu says which.
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
+        if (book_->GetCurrentPage() == librarian_) librarian_->focusSearch();
+        else editor_->findSettingDialog();
+    }, ID_FindSetting);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) {
+        e.SetText(book_->GetCurrentPage() == librarian_ ? "&Find Preset\tCtrl+F" : "&Find Setting...\tCtrl+F");
+    }, ID_FindSetting);
     // The menu says what would be undone or redone ("Undo Filter, Cutoff").
     auto menuText = [](wxString label, const char* keys) {
         label.Replace("&", "&&");
@@ -252,12 +259,15 @@ void MainFrame::showShortcuts() {
         "  Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+Page Down, Ctrl+Page Up): next and previous tab\r\n"
         "  Ctrl+Z, Ctrl+Y: undo and redo changes to the editor's sound (on the Editor tab)\r\n"
         "  F6: compare the edited sound with the original, and back (on the Editor tab)\r\n"
-        "  Ctrl+F: find a setting by name and go to it (on the Editor tab)\r\n"
+        "  Ctrl+F: find a setting and go to it (Editor tab); find presets (Librarian tab)\r\n"
         "  Ctrl+G: get the Voyager's panel; Ctrl+T: send the panel\r\n"
         "  Ctrl+M: MIDI settings; Ctrl+K: check the connection\r\n"
         "  Esc: cancel transfers\r\n"
         "  Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S: new, open, save, save library as\r\n"
         "  Ctrl+I, Ctrl+Shift+E: import a preset into the editor, export the editor's preset\r\n"
+        "\r\n"
+        "Librarian Find box\r\n"
+        "  Enter or Down: move to the presets found\r\n"
         "\r\n"
         "Librarian list\r\n"
         "  Enter: edit the selected preset\r\n"

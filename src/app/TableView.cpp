@@ -1,6 +1,9 @@
 #include "TableView.h"
 
+#include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/sizer.h>
+#include <wx/stattext.h>
 
 #include <algorithm>
 
@@ -14,6 +17,60 @@
 #define VY_TABLE_LISTCTRL 0
 #include <wx/dataview.h>
 #endif
+
+namespace {
+// The control under 'root' (not inside 'skip') whose label has the mnemonic 'key' ("&Save"
+// for S), if it is shown and enabled.
+wxWindow* findMnemonic(wxWindow* root, wxWindow* skip, wxChar key) {
+    for (wxWindow* child : root->GetChildren()) {
+        if (child == skip || child->IsTopLevel() || !child->IsShown()) continue;
+        if (dynamic_cast<wxControl*>(child) && child->IsEnabled()) {
+            const wxString label = child->GetLabel();
+            for (size_t i = 0; i + 1 < label.length(); ++i) {
+                if (label[i] != '&') continue;
+                if (label[i + 1] == '&') {
+                    ++i;
+                    continue;
+                }
+                if (wxToupper(label[i + 1]) == key) return child;
+                break;
+            }
+        }
+        if (wxWindow* found = findMnemonic(child, skip, key)) return found;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+bool activateMnemonic(wxWindow* page, wxWindow* skip, wxChar key) {
+    wxWindow* target = findMnemonic(page, skip, key);
+    if (!target) return false;
+    if (auto* button = dynamic_cast<wxButton*>(target)) {
+        wxCommandEvent click(wxEVT_BUTTON, button->GetId());
+        click.SetEventObject(button);
+        button->ProcessWindowEvent(click);
+    } else if (auto* check = dynamic_cast<wxCheckBox*>(target)) {
+        check->SetFocus();
+        check->SetValue(!check->GetValue());
+        wxCommandEvent toggled(wxEVT_CHECKBOX, check->GetId());
+        toggled.SetEventObject(check);
+        toggled.SetInt(check->GetValue() ? 1 : 0);
+        check->ProcessWindowEvent(toggled);
+    } else if (dynamic_cast<wxStaticText*>(target)) {
+        for (wxWindow* next = target->GetNextSibling(); next; next = next->GetNextSibling())
+            if (next->IsShown() && next->IsEnabled() && next->CanAcceptFocus()) {
+                next->SetFocus();
+                break;
+            } else if (next->IsShown() && next->IsEnabled() && !next->GetChildren().empty()) {
+                next->SetFocus();  // a panel, such as a TableView: focus goes to its control
+                break;
+            }
+    } else {
+        target->SetFocus();
+    }
+    return true;
+}
 
 #if VY_TABLE_LISTCTRL
 // ---------------------------------------------------------------------------------------
@@ -151,12 +208,13 @@ std::vector<long> TableView::selectedRows() const {
     return v;
 }
 
-void TableView::selectRow(long row) {
-    if (row < 0 || row >= rows_) return;
+void TableView::selectRows(const std::vector<long>& rows) {
     for (long r : selectedRows()) impl_->list->SetItemState(r, 0, wxLIST_STATE_SELECTED);
-    impl_->list->SetItemState(row, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
-                              wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
-    impl_->list->EnsureVisible(row);
+    if (rows_ == 0) return;
+    for (long r : rows) impl_->list->SetItemState(r, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+    const long focus = rows.empty() ? 0 : rows.front();
+    impl_->list->SetItemState(focus, wxLIST_STATE_FOCUSED, wxLIST_STATE_FOCUSED);
+    impl_->list->EnsureVisible(focus);
 }
 
 #else
@@ -195,16 +253,21 @@ std::vector<long> TableView::selectedRows() const {
     return v;
 }
 
-void TableView::selectRow(long row) {
-    if (row < 0 || row >= rows_) return;
-    wxDataViewItem item = impl_->model->GetItem(static_cast<unsigned>(row));
+void TableView::selectRows(const std::vector<long>& rows) {
     impl_->view->UnselectAll();
-    impl_->view->Select(item);
-    impl_->view->SetCurrentItem(item);
-    impl_->view->EnsureVisible(item);
+    if (rows.empty()) return;
+    wxDataViewItemArray items;
+    for (long r : rows) items.Add(impl_->model->GetItem(static_cast<unsigned>(r)));
+    impl_->view->SetCurrentItem(items.front());
+    impl_->view->SetSelections(items);
+    impl_->view->EnsureVisible(items.front());
 }
 
 #endif
+
+void TableView::selectRow(long row) {
+    if (row >= 0 && row < rows_) selectRows({row});
+}
 
 long TableView::selectedRow() const {
     auto v = selectedRows();

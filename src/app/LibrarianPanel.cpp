@@ -39,31 +39,51 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     bankFilter_->SetSelection(1);
     a11y::setName(bankFilter_, "Show bank");
     top->Add(bankFilter_, 0, wxRIGHT, FromDIP(12));
+    top->Add(new wxStaticText(this, wxID_ANY, "Fin&d:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
+    search_ = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(180), -1), wxTE_PROCESS_ENTER);
+    a11y::setName(search_, "Find");
+    top->Add(search_, 0, wxRIGHT, FromDIP(12));
+    top->Add(new wxStaticText(this, wxID_ANY, "Sort b&y:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
+    wxArrayString sorts;  // in the order of vy::SlotSort
+    sorts.Add("Location");
+    sorts.Add("Name");
+    sorts.Add("Category");
+    sort_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sorts);
+    sort_->SetSelection(0);
+    a11y::setName(sort_, "Sort by");
+    top->Add(sort_, 0);
+    auto* options = new wxBoxSizer(wxHORIZONTAL);
     selectBank_ = new wxCheckBox(this, wxID_ANY, "Select the &bank on the Voyager before transfers");
     selectBank_->SetValue(true);
     selectBank_->SetToolTip("The Voyager reads and writes single presets in its current bank only. With this on, "
                             "the editor first sends Bank Select and a Program Change (this changes the preset the "
                             "Voyager is playing). Needs MIDI PRG CHANGE enabled on the Voyager.");
-    top->Add(selectBank_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
-    verify_ = new wxCheckBox(this, wxID_ANY, "&Verify writes");
+    options->Add(selectBank_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+    verify_ = new wxCheckBox(this, wxID_ANY, "Ve&rify writes");
     verify_->SetValue(true);
     verify_->SetToolTip("Read every preset back after writing it and compare. The Voyager does not acknowledge "
                         "writes, so this is the only way to know a write arrived.");
-    top->Add(verify_, 0, wxALIGN_CENTER_VERTICAL);
+    options->Add(verify_, 0, wxALIGN_CENTER_VERTICAL);
     bankFilter_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { refreshList(); });
+    sort_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { refreshList(); });
+    search_->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { refreshList(); });
+    // Enter or Down in the Find box moves to the list.
+    search_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { moveToList(); });
+    search_->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& e) {
+        if (e.GetKeyCode() == WXK_DOWN && !e.HasAnyModifiers()) moveToList();
+        else e.Skip();
+    });
 
     list_ = new TableView(
         this, {{"Location", 80}, {"Name", 260}, {"Category", 130}, {"Status", 160}}, true,
         [this](long row, int col) -> wxString {
-            int slot = visibleSlot(row);
+            if (row < 0 || row >= static_cast<long>(rows_.size())) return {};
+            const int slot = rows_[static_cast<size_t>(row)];
             const vy::Slot& s = lib_.slot(slot);
             switch (col) {
                 case ColSlot: return U8(vy::Library::slotLabel(slot));
                 case ColName: return U8(s.name);
-                case ColCategory:
-                    return s.hasData ? U8(vy::formatValue(vy::ParamTable::instance().get(vy::P::SoundCategory),
-                                                          s.preset.get(vy::P::SoundCategory)))
-                                     : wxString();
+                case ColCategory: return U8(vy::categoryName(s));
                 default: return statusText(slot);
             }
         },
@@ -86,7 +106,12 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
     add("Fetch selected", "Read the selected presets from the Voyager, one at a time",
         [this] { fetchPresets(selectedSlots()); });
     add("Fetch shown", "Read every shown preset from the Voyager, one at a time",
-        [this] { fetchPresets(shownSlots()); });
+        [this] {
+            if (rows_.empty())
+                ctx_.announceStatus("The list is empty, so there is nothing to fetch. Clear the Find box first.", true);
+            else
+                fetchPresets(rows_);
+        });
     add("Fetch bank dump", "Ask the Voyager for all 128 presets of the shown bank in one message",
         [this] { fetchBankDump(); });
     heading("To synth");
@@ -121,6 +146,7 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
 
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(top, 0, wxEXPAND | wxALL, FromDIP(6));
+    sizer->Add(options, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
     sizer->Add(middle, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
     sizer->Add(bottom, 0, wxEXPAND | wxALL, FromDIP(6));
     SetSizer(sizer);
@@ -130,6 +156,17 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
               "the Voyager one at a time, or a whole bank at once with a bank dump, and kept in a library file on this "
               "computer (File menu).");
     help::set(bankFilter_, "Show", "Chooses which bank the list shows, or all banks.");
+    help::set(search_, "Find",
+              "Shows only the presets that contain every word you type, in their name, sound category or location "
+              "(such as B015). Case does not matter, and empty slots are left out. It looks in the bank chosen in "
+              "Show: choose All banks to search the whole library. The list's name says how many were found.\n\n"
+              "- Enter or Down: move to the list\n"
+              "- Ctrl+F: come back here from anywhere on the Librarian tab\n\n"
+              "Empty the box to see every slot again. Fetch shown reads only the presets in the list.");
+    help::set(sort_, "Sort by",
+              "The order of the list: by location, by name from A to Z, or by sound category and then name. Empty "
+              "slots come last when sorting by name or category. Only the list changes: the presets keep their "
+              "locations.");
     help::set(selectBank_, "Select the bank on the Voyager before transfers",
               "The Voyager reads and writes single presets in its current bank only. With this on, the editor first "
               "sends Bank Select and a Program Change, which changes the preset the Voyager is playing. The Voyager "
@@ -138,9 +175,11 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
               "Reads every preset back after writing it and compares it. The Voyager does not acknowledge writes, so "
               "this is the only way to know a write arrived.");
     help::set(list_->control(), "Preset slots",
-              "The library's presets: location, name, sound category and status. Select several with Shift or Ctrl.\n\n"
+              "The library's presets: location, name, sound category and status. Select several with Shift or Ctrl. "
+              "Find and Sort by, above the list, choose which presets it shows and in what order.\n\n"
               "- Enter: edit the selected preset\n"
-              "- Ctrl+C and Ctrl+V: copy and paste\n"
+              "- Ctrl+C and Ctrl+V: copy and paste (into the locations from the selected one on, whatever the "
+              "order of the list)\n"
               "- Delete: clear (in the library only)\n"
               "- F2: rename");
     help::set(gauge_, "Transfer progress", "How far the current transfers have got.");
@@ -152,6 +191,9 @@ LibrarianPanel::LibrarianPanel(wxWindow* parent, AppContext& ctx, EditorPanel& e
         else if (e.ControlDown() && e.GetKeyCode() == 'V') paste();
         else if (e.GetKeyCode() == WXK_DELETE || e.GetKeyCode() == WXK_BACK) clearSlots();
         else if (e.GetKeyCode() == WXK_F2) rename();
+        // Windows looks for Alt keys only inside the panel holding the focus (the list's own).
+        else if (e.GetModifiers() == wxMOD_ALT && e.GetKeyCode() < 128 && wxIsalpha(e.GetKeyCode()))
+            return activateMnemonic(this, list_, static_cast<wxChar>(wxToupper(e.GetKeyCode())));
         else return false;
         return true;
     };
@@ -169,16 +211,56 @@ int LibrarianPanel::targetBank() const {
     return sel.empty() ? 0 : vy::Library::bankOf(sel.front());
 }
 
-long LibrarianPanel::visibleCount() const { return shownBank() < 0 ? vy::kNumSlots : vy::kPresetsPerBank; }
+void LibrarianPanel::focusSearch() {
+    search_->SetFocus();
+    search_->SelectAll();
+}
 
-int LibrarianPanel::visibleSlot(long row) const {
-    if (shownBank() < 0) return static_cast<int>(row);
-    return shownBank() * vy::kPresetsPerBank + static_cast<int>(row);
+void LibrarianPanel::moveToList() {
+    if (rows_.empty()) {
+        a11y::announce(this, listName_ + ". Change the words in Find.");
+        return;
+    }
+    if (list_->selectedRow() < 0) list_->selectRow(0);
+    list_->control()->SetFocus();
 }
 
 void LibrarianPanel::refreshList() {
-    list_->setRowCount(visibleCount());
-    list_->refreshAll();
+    std::vector<int> rows = vy::findSlots(lib_, shownBank(), search_->GetValue().utf8_string(),
+                                          static_cast<vy::SlotSort>(sort_->GetSelection()));
+    if (rows == rows_) {
+        list_->refreshAll();
+    } else {
+        // The list selects rows, not slots: move the selection with its slots, and drop it for slots
+        // no longer shown, so that Send or Clear never act on another preset.
+        const std::vector<int> selected = selectedSlots();
+        rows_ = std::move(rows);
+        list_->setRowCount(static_cast<long>(rows_.size()));
+        std::vector<long> keep;
+        for (size_t i = 0; i < rows_.size(); ++i)
+            if (std::find(selected.begin(), selected.end(), rows_[i]) != selected.end())
+                keep.push_back(static_cast<long>(i));
+        list_->selectRows(keep);
+    }
+    updateListName();
+}
+
+// While searching, the list's name says how many were found: "Preset slots, 3 found".
+void LibrarianPanel::updateListName() {
+    wxString name = "Preset slots";
+    if (!search_->GetValue().Trim().empty()) {
+        if (!rows_.empty()) {
+            name += wxString::Format(", %zu found", rows_.size());
+        } else {
+            const size_t all = shownBank() < 0 ? 0
+                : vy::findSlots(lib_, -1, search_->GetValue().utf8_string(), vy::SlotSort::Location).size();
+            name += all ? wxString::Format(", none found in this bank, %zu in all banks", all)
+                        : wxString(", none found");
+        }
+    }
+    if (name == listName_) return;
+    listName_ = name;
+    a11y::setName(list_->control(), name);
 }
 
 wxString LibrarianPanel::statusText(int slot) const {
@@ -189,13 +271,8 @@ wxString LibrarianPanel::statusText(int slot) const {
 
 std::vector<int> LibrarianPanel::selectedSlots() const {
     std::vector<int> v;
-    for (long row : list_->selectedRows()) v.push_back(visibleSlot(row));
-    return v;
-}
-
-std::vector<int> LibrarianPanel::shownSlots() const {
-    std::vector<int> v;
-    for (long i = 0; i < visibleCount(); ++i) v.push_back(visibleSlot(i));
+    for (long row : list_->selectedRows())
+        if (row < static_cast<long>(rows_.size())) v.push_back(rows_[static_cast<size_t>(row)]);
     return v;
 }
 
@@ -653,9 +730,11 @@ void LibrarianPanel::paste() {
     int n = std::min<int>(static_cast<int>(clipboard_.size()), vy::kNumSlots - start);
     int overwrite = 0;
     for (int i = 0; i < n; ++i) overwrite += lib_.slot(start + i).hasData ? 1 : 0;
+    // The locations are named, because a search or sort can put them out of sight.
+    wxString where = U8(vy::Library::slotLabel(start));
+    if (n > 1) where += " to " + U8(vy::Library::slotLabel(start + n - 1));
     if (overwrite &&
-        wxMessageBox(wxString::Format("Paste %d slot(s) starting at %s, replacing %d existing preset(s)?", n,
-                                      U8(vy::Library::slotLabel(start)), overwrite),
+        wxMessageBox(wxString::Format("Paste %d slot(s) into %s, replacing %d existing preset(s)?", n, where, overwrite),
                      "Paste", wxYES_NO | wxICON_QUESTION, this) != wxYES)
         return;
     for (int i = 0; i < n; ++i) {
@@ -663,4 +742,5 @@ void LibrarianPanel::paste() {
         lib_.slot(start + i).modified = true;
     }
     markDirty();
+    ctx_.announceStatus(wxString::Format("Pasted %d %s into %s.", n, n == 1 ? "slot" : "slots", where), false);
 }
