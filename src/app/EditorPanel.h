@@ -4,6 +4,9 @@
 #include <wx/wx.h>
 
 #include <map>
+#include <random>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "AccessibleNotebook.h"
@@ -41,6 +44,10 @@ public:
     void toggleCompare();
     // Find Setting (Ctrl+F): search the settings by name and go to one.
     void findSettingDialog();
+    // Copy a pot map or touch surface axis onto another (Ctrl+Shift+P).
+    void copyGroupDialog();
+    // Randomise (Ctrl+R): change the settings of the chosen sections at random.
+    void randomiseDialog();
     bool comparing() const { return comparing_; }
 
     void requestPanel();
@@ -84,6 +91,9 @@ private:
     // While comparing: says that edits must wait, and returns true.
     bool blockWhileComparing();
     void leaveCompare(const wxString& message);
+    // Makes 'p' the edited sound, as one undo step, and with Live on sends the changes. Returns
+    // how many settings changed.
+    int applyEdit(const vy::Preset& p);
     void announceCc(const vy::ParamDef* def, int value, int cc, int ccValue);
 
     AppContext& ctx_;
@@ -92,6 +102,11 @@ private:
     wxString origin_ = "Init";
     bool dirty_ = false;
     vy::EditHistory history_;
+    uint32_t toolKey_ = 0;  // a new undo key for each copy or randomise, so that they never merge
+    std::mt19937 rng_{std::random_device{}()};
+    // The choices made in Randomise, kept while the program runs.
+    std::set<std::string> randomSections_{"Oscillators", "Mixer", "Filter and envelopes", "Modulation"};
+    int randomAmount_ = 1;
     vy::Preset original_;  // as loaded or last stored, shown by Compare
     vy::Preset edited_;    // the edited sound while Compare shows the original
     bool comparing_ = false;

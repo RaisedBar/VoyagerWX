@@ -62,6 +62,7 @@
     <ClCompile Include="Params.cpp" />
     <ClCompile Include="Preset.cpp" />
     <ClCompile Include="EditHistory.cpp" />
+    <ClCompile Include="SoundTools.cpp" />
     <ClCompile Include="SysEx.cpp" />
     <ClCompile Include="Library.cpp" />
     <ClCompile Include="TransferQueue.cpp" />
@@ -74,6 +75,7 @@
     <ClInclude Include="Params.h" />
     <ClInclude Include="Preset.h" />
     <ClInclude Include="EditHistory.h" />
+    <ClInclude Include="SoundTools.h" />
     <ClInclude Include="SysEx.h" />
     <ClInclude Include="Library.h" />
     <ClInclude Include="TransferQueue.h" />

@@ -40,6 +40,7 @@ add_library(VoyagerCore STATIC
     src/core/Params.cpp        src/core/Params.h
     src/core/Preset.cpp        src/core/Preset.h
     src/core/EditHistory.cpp   src/core/EditHistory.h
+    src/core/SoundTools.cpp    src/core/SoundTools.h
     src/core/SysEx.cpp         src/core/SysEx.h
     src/core/Library.cpp       src/core/Library.h
     src/core/TransferQueue.cpp src/core/TransferQueue.h

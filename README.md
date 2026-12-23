@@ -95,7 +95,7 @@ app*), after replacing the placeholder bundle identifier `com.example.voyager-ed
 
 | Project | Contents |
 |---|---|
-| `src/core` (`VoyagerCore`, static lib, no GUI) | `Params` - every field of a Voyager sound: bit position in the dump, value list, default (Appendix C), MIDI CC; `Preset` - the 125-byte sound kept as received, so unknown bits round-trip; `CcParser` - 14-bit CC pairs from the synth; `SysEx` - message builders / parser, the bit-stream packing and the bank dump decoder; `Library` - 7 x 128 slots with `.syx` load/save; `TransferQueue` - sequential request / reply engine with timeouts, retries and pauses; `EditHistory` - undo steps and differences between sounds; `TransferReport` - results of a group of transfers in words; `MidiIO` - RtMidi wrapper; `Connection` - connection monitor; `PortMatch` - port names |
+| `src/core` (`VoyagerCore`, static lib, no GUI) | `Params` - every field of a Voyager sound: bit position in the dump, value list, default (Appendix C), MIDI CC; `Preset` - the 125-byte sound kept as received, so unknown bits round-trip; `CcParser` - 14-bit CC pairs from the synth; `SysEx` - message builders / parser, the bit-stream packing and the bank dump decoder; `Library` - 7 x 128 slots with `.syx` load/save; `TransferQueue` - sequential request / reply engine with timeouts, retries and pauses; `EditHistory` - undo steps and differences between sounds; `SoundTools` - copying pot maps and touch surface axes, and randomising; `TransferReport` - results of a group of transfers in words; `MidiIO` - RtMidi wrapper; `Connection` - connection monitor; `PortMatch` - port names |
 | `src/app` (`VoyagerEditor`, wxWidgets) | Main frame, editor, librarian, MIDI settings, log. `TableView` - list control that is native on each OS; `Accessibility_*` - per-OS accessible names (shared with the 3rd Wave Editor) |
 | `tests` (`VoyagerTests`, console) | Protocol and model tests that need no hardware |
 
@@ -264,6 +264,14 @@ messages on the editor's MIDI channel are used.
   on, the Voyager plays what is shown. While comparing, changes in the editor are refused with a spoken
   reminder; a changed control on the Voyager, or Send panel, ends the comparison first. Exporting and
   storing always use the edited sound.
+- **Copy Pot Map or Axis** (Edit menu, Ctrl+Shift+P, on the Editor tab) copies every setting of one pot
+  map onto another, or of one touch surface axis (X, Y or A) onto another. The lists say what each one
+  does now, and *Copy to* offers only the same kind.
+- **Randomise** (Edit menu, Ctrl+R, on the Editor tab) changes the settings of the sections you check, by
+  10, 25, 50 or 100 percent. It leaves alone the volumes, name, category, Performance page, external
+  audio, envelope gates, LFO sync, glide modes and MIDI control numbers, never newly routes the touch
+  surface or pot maps to the master or headphone volume (one already routed there is left as it is), and keeps at least one sound source on. The
+  rules are in `src/core/SoundTools.cpp`. Copy and randomise are each one undo step.
 - **Find Setting** (Edit menu, Ctrl+F, on the Editor tab) finds a setting by name and goes to it. Type
   part of its name, or several words ("attack volume" finds the volume envelope's attack; every word must
   appear in the name, group or page). The Results list shows each setting found, its value and where it
@@ -416,8 +424,7 @@ and labels with Alt-key mnemonics placed directly before their controls.
   settings changed on the Voyager since the editor last received them as CCs.
 - **CC changes from the synth** update the editor, but the Voyager does not send CCs for Edit
   Mode settings: after changing those on the synth, use *Get panel*.
-- **Not implemented:** randomise, copying settings between pot maps or
-  touch surface axes, VX-351 / VX-352 expander settings (they are not in the preset).
+- **Not implemented:** VX-351 / VX-352 expander settings (they are not in the preset).
 - **Envelope graphs** are approximate: stage widths are proportional to the 0-255 values.
 
 ### Librarian

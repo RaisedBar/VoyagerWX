@@ -6,6 +6,7 @@
 #include "AllParamsGrid.h"
 #include "AppContext.h"
 #include "ContextHelp.h"
+#include "SoundTools.h"
 
 using vy::ParamDef;
 using vy::ParamTable;
@@ -19,6 +20,7 @@ constexpr int kFollowDelayMs = 300;
 
 // Undo steps: quick changes with the same key are one step.
 constexpr uint32_t kNameKey = 3u << 24;
+constexpr uint32_t kToolKey = 4u << 24;
 uint32_t userKey(int id) { return (1u << 24) | static_cast<uint32_t>(id); }
 uint32_t synthKey(int id) { return (2u << 24) | static_cast<uint32_t>(id); }
 
@@ -113,7 +115,8 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
               "own controls can be undone too, and with Live on the Voyager follows. F6 compares: it shows (and with "
               "Live on, plays) the original sound, as loaded or as last stored in the library, and F6 again goes back "
               "to your edited sound. Changes wait until you go back.\n\n"
-              "Ctrl+F finds a setting by name and goes to it.");
+              "Ctrl+F finds a setting by name and goes to it. Ctrl+Shift+P copies a pot map or touch surface axis onto "
+              "another, and Ctrl+R changes settings at random.");
     help::set(name_, "Preset name", "The preset's name, up to 24 characters (two lines of 12 on the Voyager's display).");
     help::set(live_, "Live",
               "When on, changes are sent to the Voyager as you make them: front-panel controls as MIDI controllers, "
@@ -380,6 +383,162 @@ void EditorPanel::findSettingDialog() {
         if (index != wxNOT_FOUND) book_->showControl(static_cast<size_t>(index), page->controlFor(def.id));
         return;
     }
+}
+
+// ---- Copy and randomise -------------------------------------------------------------------------
+int EditorPanel::applyEdit(const vy::Preset& p) {
+    const int count = vy::differences(preset_, p).count();
+    if (count == 0) return 0;
+    history_.record(preset_, p, kToolKey | (++toolKey_ & 0xFFFFFF), AppContext::now());
+    dirty_ = p != original_;
+    showPreset(p);
+    return count;
+}
+
+void EditorPanel::copyGroupDialog() {
+    if (blockWhileComparing()) return;
+    std::vector<std::string> groups;
+    wxArrayString items;
+    for (const auto& kind : vy::copyGroups())
+        for (const auto& g : kind) {
+            groups.push_back(g);
+            items.Add(U8(vy::groupSummary(preset_, g)));
+        }
+    wxDialog dlg(this, wxID_ANY, "Copy Pot Map or Axis");
+    auto* fromLabel = new wxStaticText(&dlg, wxID_ANY, "Copy &from:");
+    auto* from = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1), items);
+    a11y::setName(from, "Copy from");
+    auto* toLabel = new wxStaticText(&dlg, wxID_ANY, "Copy &to:");
+    auto* to = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    a11y::setName(to, "Copy to");
+    auto* note = new wxStaticText(&dlg, wxID_ANY, "Every setting is copied. Ctrl+Z undoes the copy.");
+    auto* buttons = dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+    if (auto* ok = dynamic_cast<wxButton*>(dlg.FindWindow(wxID_OK))) ok->SetLabel("&Copy");
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(fromLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+    sizer->Add(from, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(12));
+    sizer->Add(toLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+    sizer->Add(to, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(12));
+    sizer->Add(note, 0, wxALL, FromDIP(12));
+    sizer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));
+    dlg.SetSizerAndFit(sizer);
+
+    // "Copy to" offers the others of the same kind only.
+    std::vector<size_t> targets;
+    auto update = [&] {
+        const size_t source = static_cast<size_t>(std::max(0, from->GetSelection()));
+        targets.clear();
+        to->Clear();
+        size_t first = 0;
+        for (const auto& kind : vy::copyGroups()) {
+            if (source >= first && source < first + kind.size())
+                for (size_t i = first; i < first + kind.size(); ++i)
+                    if (i != source) {
+                        targets.push_back(i);
+                        to->Append(items[i]);
+                    }
+            first += kind.size();
+        }
+        to->SetSelection(0);
+    };
+    // Start with the kind on the page shown.
+    const int shown = book_->GetSelection();
+    const bool axes = shown != wxNOT_FOUND && book_->GetPageText(static_cast<size_t>(shown)) == "Touch surface";
+    from->SetSelection(axes ? static_cast<int>(vy::copyGroups().front().size()) : 0);
+    update();
+    from->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { update(); });
+    help::set(&dlg, "Copy Pot Map or Axis",
+              "Copies every setting of one pot map onto another pot map, or of one touch surface axis (X, Y or A) onto "
+              "another axis. For an axis that includes its MIDI control number, so both axes then send the same "
+              "controller until you change one. With Live on, the Voyager changes too. Ctrl+Z undoes the whole copy.");
+    help::set(from, "Copy from", "The pot map or axis to copy, with what it does now. It is not changed.");
+    help::set(to, "Copy to",
+              "The pot map or axis whose settings are replaced, with what it does now. Only the same kind is offered: "
+              "pot maps for a pot map, axes for an axis.");
+    help::enableF1(&dlg);
+    from->SetFocus();
+    if (dlg.ShowModal() != wxID_OK) return;
+    const std::string source = groups[static_cast<size_t>(std::max(0, from->GetSelection()))];
+    const std::string target = groups[targets[static_cast<size_t>(std::max(0, to->GetSelection()))]];
+    if (blockWhileComparing()) return;
+    vy::Preset p = preset_;
+    vy::copyGroup(p, source, target);
+    const int count = applyEdit(p);
+    if (count == 0)
+        ctx_.announceStatus(U8(target) + " already has the same settings as " + U8(source) + ".", false);
+    else
+        ctx_.announceStatus(U8(source) + " copied to " + U8(target) +
+                                wxString::Format(", %d %s changed.", count, count == 1 ? "setting" : "settings"),
+                            false);
+}
+
+void EditorPanel::randomiseDialog() {
+    if (blockWhileComparing()) return;
+    static const int percents[] = {10, 25, 50, 100};
+    wxArrayString amounts;
+    amounts.Add("Slight variation, 10%");
+    amounts.Add("Moderate variation, 25%");
+    amounts.Add("Large variation, 50%");
+    amounts.Add("Completely random, 100%");
+    wxDialog dlg(this, wxID_ANY, "Randomise");
+    auto* amountLabel = new wxStaticText(&dlg, wxID_ANY, "&Amount:");
+    auto* amount = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize, amounts);
+    a11y::setName(amount, "Amount");
+    amount->SetSelection(randomAmount_);
+    auto* box = new wxStaticBoxSizer(wxVERTICAL, &dlg, "Sections to change");
+    std::vector<wxCheckBox*> checks;
+    for (const auto& page : vy::randomPages()) {
+        auto* c = new wxCheckBox(box->GetStaticBox(), wxID_ANY, U8(page));
+        c->SetValue(randomSections_.count(page) > 0);
+        help::set(c, U8(page), "When checked, the settings on the " + U8(page) + " page are changed.");
+        box->Add(c, 0, wxALL, FromDIP(4));
+        checks.push_back(c);
+    }
+    auto* note = new wxStaticText(&dlg, wxID_ANY,
+                                  "The volumes, the name and MIDI settings are not changed. Ctrl+Z undoes it.");
+    auto* buttons = dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+    if (auto* ok = dynamic_cast<wxButton*>(dlg.FindWindow(wxID_OK))) ok->SetLabel("&Randomise");
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(amountLabel, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+    sizer->Add(amount, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(12));
+    sizer->Add(box, 0, wxEXPAND | wxALL, FromDIP(12));
+    sizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    sizer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(8));
+    dlg.SetSizerAndFit(sizer);
+    help::set(&dlg, "Randomise",
+              "Changes the settings of the checked sections at random, starting from the sound in the editor. Use a "
+              "small amount for variations on a sound, or completely random for a new one. With Live on, the Voyager "
+              "plays the result.\n\n"
+              "These are never changed: the master and headphone volumes, the name and category, the Performance page, "
+              "external audio, the envelope gates, LFO sync and clock divider, glide modes, and the touch surface's "
+              "gate, memory and MIDI control numbers. The touch surface and pot maps are not newly pointed at the "
+              "master or headphone volume, one already pointed there is left as it is, and at least one sound source stays on if one was. The level can still "
+              "change with the filter, mixer and envelopes, so turn the volume down first.\n\n"
+              "Ctrl+Z undoes it all in one step. For another try from the same sound, press Ctrl+Z, then Ctrl+R and "
+              "Enter. Without Ctrl+Z, the next one starts from the last result.");
+    help::set(amount, "Amount",
+              "How far each knob moves towards a random value, and how likely each switch and list is to change.");
+    help::enableF1(&dlg);
+    dlg.Bind(wxEVT_BUTTON, [&](wxCommandEvent& e) {
+        if (std::none_of(checks.begin(), checks.end(), [](wxCheckBox* c) { return c->GetValue(); })) {
+            wxMessageBox("No sections are checked, so nothing would change. Check at least one section.", "Randomise",
+                         wxOK | wxICON_WARNING, &dlg);
+            checks.front()->SetFocus();
+            return;
+        }
+        e.Skip();
+    }, wxID_OK);
+    amount->SetFocus();
+    if (dlg.ShowModal() != wxID_OK) return;
+    randomAmount_ = std::max(0, amount->GetSelection());
+    randomSections_.clear();
+    for (size_t i = 0; i < checks.size(); ++i)
+        if (checks[i]->GetValue()) randomSections_.insert(vy::randomPages()[i]);
+    if (blockWhileComparing()) return;
+    vy::Preset p = preset_;
+    vy::randomise(p, {randomSections_.begin(), randomSections_.end()}, percents[randomAmount_], rng_);
+    const int count = applyEdit(p);
+    ctx_.announceStatus(wxString::Format("Randomised, %d %s changed.", count, count == 1 ? "setting" : "settings"), false);
 }
 
 void EditorPanel::schedulePanelDump() { panelDumpDue_ = AppContext::now() + kPanelDumpDelayMs; }

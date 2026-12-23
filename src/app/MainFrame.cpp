@@ -36,6 +36,8 @@ enum {
     ID_Redo,
     ID_Compare,
     ID_FindSetting,
+    ID_CopyGroup,
+    ID_Randomise,
 };
 wxString U8(const std::string& s) { return wxString::FromUTF8(s); }
 const char* kSyxWildcard = "SysEx files (*.syx)|*.syx|All files (*.*)|*.*";
@@ -137,6 +139,9 @@ void MainFrame::buildMenu() {
     edit->AppendSeparator();
     edit->AppendCheckItem(ID_Compare, "&Compare with Original\tF6");
     edit->AppendSeparator();
+    edit->Append(ID_CopyGroup, "Copy &Pot Map or Axis...\tCtrl+Shift+P");
+    edit->Append(ID_Randomise, "Rando&mise...\tCtrl+R");
+    edit->AppendSeparator();
     edit->Append(ID_FindSetting, "&Find Setting...\tCtrl+F");
 
     auto* midi = new wxMenu;
@@ -192,12 +197,14 @@ void MainFrame::buildMenu() {
     // On the Editor tab only, so Ctrl+Z elsewhere does not change the editor's sound unseen.
     auto onEditor = [this] {
         if (book_->GetCurrentPage() == editor_) return true;
-        a11y::announce(this, "Undo, redo and compare work on the Editor tab. Press Ctrl+E to go there.");
+        a11y::announce(this, "Undo, redo, compare, copy pot map and randomise work on the Editor tab. Press Ctrl+E to go there.");
         return false;
     };
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->undo(); }, ID_Undo);
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->redo(); }, ID_Redo);
     Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->toggleCompare(); }, ID_Compare);
+    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->copyGroupDialog(); }, ID_CopyGroup);
+    Bind(wxEVT_MENU, [this, onEditor](wxCommandEvent&) { if (onEditor()) editor_->randomiseDialog(); }, ID_Randomise);
     // Ctrl+F: the Find box on the Librarian tab, Find Setting on the Editor tab. The menu says which.
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
         if (book_->GetCurrentPage() == librarian_) librarian_->focusSearch();
@@ -259,6 +266,8 @@ void MainFrame::showShortcuts() {
         "  Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+Page Down, Ctrl+Page Up): next and previous tab\r\n"
         "  Ctrl+Z, Ctrl+Y: undo and redo changes to the editor's sound (on the Editor tab)\r\n"
         "  F6: compare the edited sound with the original, and back (on the Editor tab)\r\n"
+        "  Ctrl+Shift+P: copy a pot map or touch surface axis onto another (on the Editor tab)\r\n"
+        "  Ctrl+R: randomise settings (on the Editor tab)\r\n"
         "  Ctrl+F: find a setting and go to it (Editor tab); find presets (Librarian tab)\r\n"
         "  Ctrl+G: get the Voyager's panel; Ctrl+T: send the panel\r\n"
         "  Ctrl+M: MIDI settings; Ctrl+K: check the connection\r\n"

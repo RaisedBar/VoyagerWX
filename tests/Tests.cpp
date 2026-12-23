@@ -12,6 +12,7 @@
 #include "Params.h"
 #include "PortMatch.h"
 #include "Preset.h"
+#include "SoundTools.h"
 #include "SysEx.h"
 #include "TransferQueue.h"
 #include "TransferReport.h"
@@ -634,6 +635,100 @@ static void testEditHistory() {
     CHECK(n == EditHistory::kMaxSteps);
 }
 
+static void testCopyGroup() {
+    Preset p = Preset::makeInit();
+    p.set(P::PotMap1Source, 5);
+    p.set(P::PotMap1Dest, 25);
+    p.set(P::PotMap1Dir, 1);
+    p.set(P::PotMap1Amount, 2);
+    CHECK(groupSummary(p, "Pot map 1") == "Pot map 1: MOD 1 to filter cutoff, 50%");
+    const Preset before = p;
+    CHECK(copyGroup(p, "Pot map 1", "Pot map 3"));
+    CHECK(p.get(P::PotMap3Source) == 5 && p.get(P::PotMap3Dest) == 25 && p.get(P::PotMap3Dir) == 1 &&
+          p.get(P::PotMap3Amount) == 2);
+    for (const ParamDef* d : differences(before, p).params) CHECK(d->group == "Pot map 3");
+    // Axes, with the settings stored elsewhere in the sound (LFO sample and hold).
+    p.set(P::TsXDest, 1);
+    p.set(P::TsXAmount, 3);
+    p.set(P::TsXDir, 1);
+    p.set(P::TsXCc, 7);
+    p.set(P::TsXLfoSh, 1);
+    CHECK(groupSummary(p, "Touch surface X") == "Touch surface X: filter cutoff, 100%");
+    CHECK(copyGroup(p, "Touch surface X", "Touch surface A"));
+    CHECK(p.get(P::TsADest) == 1 && p.get(P::TsAAmount) == 3 && p.get(P::TsADir) == 1 && p.get(P::TsACc) == 7 &&
+          p.get(P::TsALfoSh) == 1);
+    // Different kinds, or groups that cannot be copied: nothing changes.
+    const Preset same = p;
+    CHECK(!copyGroup(p, "Pot map 1", "Touch surface X") && !copyGroup(p, "Filter", "Filter envelope") && p == same);
+    // The groups of one kind have the same settings.
+    for (const auto& kind : copyGroups())
+        for (const auto& g : kind) {
+            std::multiset<std::string> names, first;
+            for (const auto& d : ParamTable::instance().all()) {
+                if (d.group == g) names.insert(d.name);
+                if (d.group == kind.front()) first.insert(d.name);
+            }
+            CHECK(!names.empty() && names == first);
+        }
+}
+
+static void testRandomise() {
+    std::mt19937 rng(1234);
+    const auto& t = ParamTable::instance();
+    for (const auto& page : randomPages()) CHECK(std::count(t.pages().begin(), t.pages().end(), page) == 1);
+    for (P p : {P::MasterVolume, P::HeadphoneVolume, P::SoundCategory, P::ExtOn, P::EnvGate, P::TsXCc, P::KeyboardMode})
+        CHECK(!canRandomise(def(p)));
+    Preset init = Preset::makeInit();
+    init.setName("Keep me");
+    bool varied = false, onlyAllowed = true, audible = true, quietRouting = true, inRange = true;
+    Preset last = init;
+    int stayed = 0;
+    for (int i = 0; i < 300; ++i) {
+        Preset p = init;
+        randomise(p, randomPages(), 100, rng);
+        varied = varied || (i > 0 && p != last);
+        last = p;
+        onlyAllowed = onlyAllowed && p.name() == "Keep me";
+        for (const ParamDef* d : differences(init, p).params) onlyAllowed = onlyAllowed && canRandomise(*d);
+        audible = audible && ((p.get(P::Osc1On) && p.get(P::Osc1Level) >= knobRaw(64)) ||
+                              (p.get(P::Osc2On) && p.get(P::Osc2Level) >= knobRaw(64)) ||
+                              (p.get(P::Osc3On) && p.get(P::Osc3Level) >= knobRaw(64)) ||
+                              (p.get(P::NoiseOn) && p.get(P::NoiseLevel) >= knobRaw(64)));
+        for (P d : {P::TsXDest, P::TsYDest, P::TsADest, P::PotMap2Dest, P::PotMap3Dest, P::PotMap4Dest})
+            quietRouting = quietRouting && formatValue(def(d), p.get(d)).find("master volume") == std::string::npos &&
+                           formatValue(def(d), p.get(d)).find("headphone") == std::string::npos;
+        // Pot map 1 is pointed at the master volume, turned off: its amount must not be turned up.
+        if (formatValue(def(P::PotMap1Dest), p.get(P::PotMap1Dest)) == "master volume") {
+            ++stayed;
+            quietRouting = quietRouting && p.get(P::PotMap1Amount) == 0 && p.get(P::PotMap1Source) == init.get(P::PotMap1Source);
+        }
+        Preset slight = init;
+        randomise(slight, randomPages(), 25, rng);
+        if (slight.get(P::PotMap1Dest) == init.get(P::PotMap1Dest)) {
+            ++stayed;
+            quietRouting = quietRouting && slight.get(P::PotMap1Amount) == 0;
+        }
+        inRange = inRange && p.get(P::FilterCutoff) >= knobRaw(48) && p.get(P::VolumeSustain) >= knobRaw(64);
+    }
+    CHECK(varied);
+    CHECK(onlyAllowed);
+    CHECK(audible);
+    CHECK(quietRouting);
+    CHECK(stayed > 100);
+    CHECK(inRange);
+    // Only the pages asked for, and a small amount moves knobs a little.
+    Preset p = init;
+    randomise(p, {"Filter and envelopes"}, 10, rng);
+    CHECK(p != init);
+    for (const ParamDef* d : differences(init, p).params) {
+        CHECK(d->page == "Filter and envelopes");
+        if (d->isKnob()) CHECK(std::abs(p.get(*d) - init.get(*d)) <= 6554);
+    }
+    p = init;
+    randomise(p, {}, 100, rng);
+    CHECK(p == init);
+}
+
 static void testSearchParams() {
     auto r = searchParams("CUTOFF");
     CHECK(!r.empty() && r[0]->key == "filter.cutoff");
@@ -667,6 +762,8 @@ int main() {
     testTransferReport();
     testEditHistory();
     testSearchParams();
+    testCopyGroup();
+    testRandomise();
     testConnection();
     testPorts();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
