@@ -45,11 +45,9 @@ Requirements: Visual Studio 2022 (Desktop C++ workload) and vcpkg with MSBuild i
 Command line equivalent:
 
 ```
-msbuild VoyagerEditor.sln /restore /p:Configuration=Release /p:Platform=x64 /m
+msbuild VoyagerEditor.sln /p:Configuration=Release /p:Platform=x64 /m
 bin\x64\Release\VoyagerTests.exe
 ```
-
-(`/restore` fetches the WiX Toolset NuGet packages used by the installer project.)
 
 Alternatively, with CMake (set `VCPKG_ROOT` to your vcpkg directory first):
 
@@ -59,21 +57,22 @@ cmake --build --preset windows-release
 ctest --preset windows-tests
 ```
 
-#### Windows installer
+#### Portable zip (Windows)
 
-`installer\VoyagerEditorSetup.wixproj` is a [WiX Toolset](https://wixtoolset.org) v6 project
-that builds an MSI, set up like the 3rd Wave Editor's:
+The editor is portable: there is no installer. To make the zip, run this from the repository folder:
 
-- Built only in `Release|x64`. Output: `bin\x64\Release\VoyagerEditor-<version>-x64.msi`.
-- Installs per machine to `C:\Program Files\Voyager Editor\` with a Start menu shortcut,
-  `LICENSE.txt`, the wxWidgets / RtMidi DLLs and the app-local Visual C++ runtime. Publisher:
-  Raised Bar. Its `UpgradeCode` (in `Package.wxs`) is new for this product and must never change.
-- The version comes from `ProductVersion` in the `.wixproj` (`0.1.0`); raise it per release,
-  e.g. `/p:ProductVersion=0.2.0`.
-- To build it inside Visual Studio, install the **HeatWave** extension; without it the project
-  shows as unloaded and the others still build.
-- User settings in `%APPDATA%\VoyagerEditor\` are not removed on uninstall. The MSI is not
-  code-signed.
+```
+powershell -ExecutionPolicy Bypass -File tools\package-windows.ps1
+```
+
+- It builds `Release|x64`, runs the tests and makes
+  `bin\x64\VoyagerEditor-<version>-windows-x64-portable.zip`. The version comes from `vcpkg.json`.
+  Add `-NoBuild` to pack the program that is already built.
+- To use it, unzip it anywhere and run `VoyagerEditor.exe` in the `Voyager Editor` folder. The folder also
+  holds the DLLs the program needs, with the Visual C++ runtime, `README.md` and `LICENSE.txt`.
+- On each computer, it keeps settings in the registry and in `%APPDATA%\VoyagerEditor\`. To remove the program,
+  delete its folder and those settings.
+- The program is not code-signed, so SmartScreen warns when it is run on another PC.
 
 ### macOS (Xcode)
 

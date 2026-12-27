@@ -9,8 +9,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VoyagerCore", "src\core\Voy
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VoyagerTests", "tests\VoyagerTests.vcxproj", "{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}"
 EndProject
-Project("{B7DD6F7E-DEF8-4E67-B5B7-07EF123DB6F0}") = "VoyagerEditorSetup", "installer\VoyagerEditorSetup.wixproj", "{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -29,9 +27,6 @@ Global
 		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Debug|x64.Build.0 = Debug|x64
 		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Release|x64.ActiveCfg = Release|x64
 		{44A84E2C-83A7-42CE-89B5-2FFB7EBEEFC1}.Release|x64.Build.0 = Release|x64
-		{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}.Debug|x64.ActiveCfg = Release|x64
-		{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}.Release|x64.ActiveCfg = Release|x64
-		{DE41717B-EAD1-490C-9046-4E8CA9D65BEA}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -29,7 +29,7 @@
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
     <WholeProgramOptimization>true</WholeProgramOptimization>
-    <!-- Copy the Visual C++ runtime DLLs next to the exe so the installer can deploy them app-locally. -->
+    <!-- Copy the Visual C++ runtime DLLs next to the exe so that the portable zip can include them. -->
     <CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
