@@ -1,0 +1,7 @@
+{
+  "program": "bin/x64/Release/VoyagerEditor.exe",
+  "dialogs": [
+    "Settings",
+    "Keyboard shortcuts"
+  ]
+}
