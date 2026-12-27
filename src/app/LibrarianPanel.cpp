@@ -740,6 +740,11 @@ void LibrarianPanel::rename() {
     int slot = sel.front();
     wxTextEntryDialog dlg(this, "Preset name (up to 24 characters):", "Rename", U8(lib_.slot(slot).name));
     dlg.SetMaxLength(vy::kNameLength);
+    help::set(&dlg, "Rename",
+              "Changes the name of the selected preset in the library. Type up to 24 characters, then press "
+              "Enter to rename it, or Escape to keep the old name. Only the library on this computer changes, "
+              "not the synth.");
+    help::enableF1(&dlg);
     if (dlg.ShowModal() != wxID_OK) return;
     lib_.setName(slot, dlg.GetValue().utf8_string());
     markDirty();

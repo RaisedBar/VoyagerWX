@@ -302,6 +302,10 @@ void MainFrame::showShortcuts() {
     auto* t = new wxTextCtrl(&dlg, wxID_ANY, text, wxDefaultPosition, dlg.FromDIP(wxSize(640, 420)),
                              wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     a11y::setName(t, "Keyboard shortcuts");
+    help::set(t, "Keyboard shortcuts",
+              "Every keyboard shortcut in the program, grouped by where it works. Use the arrow keys to read the list, "
+              "and Escape to close it.");
+    help::enableF1(&dlg);
     auto* s = new wxBoxSizer(wxVERTICAL);
     s->Add(t, 1, wxEXPAND | wxALL, dlg.FromDIP(8));
     s->Add(dlg.CreateStdDialogButtonSizer(wxOK), 0, wxEXPAND | wxALL, dlg.FromDIP(8));

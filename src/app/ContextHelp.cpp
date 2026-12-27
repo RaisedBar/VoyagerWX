@@ -62,7 +62,8 @@ std::vector<Part> collect(wxWindow* focus) {
             // A control without its own help: its tool tip says what it does.
             if (parts.empty() && w == focus) {
                 wxString tip = w->GetToolTipText();
-                wxString label = w->GetLabel();
+                // (A text box's label is what is typed in it, so that isn't used.)
+                wxString label = wxDynamicCast(w, wxTextCtrl) ? wxString() : w->GetLabel();
                 label.Replace("&", "");
                 if (!tip.empty() || !label.empty())
                     parts.push_back({label.empty() ? tip.BeforeFirst('\n') : label, tip.empty() ? label : tip});
