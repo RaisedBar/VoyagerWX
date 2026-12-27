@@ -725,36 +725,42 @@ void MainFrame::importPreset() {
     wxMessageBox("No Voyager panel or preset dump found in the file.", "Import", wxOK | wxICON_WARNING, this);
 }
 
-void MainFrame::exportPreset() {
+bool MainFrame::exportPreset() {
     vy::Preset p = editor_->preset();
     wxString def = p.name().empty() ? wxString("preset") : U8(p.name());
     def.Replace("/", "-");
     def.Replace("\\", "-");
     wxFileDialog dlg(this, "Export preset", "", def + ".syx", kSyxWildcard, wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
-    if (dlg.ShowModal() != wxID_OK) return;
+    if (dlg.ShowModal() != wxID_OK) return false;
     std::string err;
     // A panel dump: loading it on a Voyager auditions it without overwriting a preset.
-    if (!vy::writeFileBytes(dlg.GetPath().utf8_string(), vy::sysex::panelDump(ctx_.deviceId, p.data()), err))
+    if (!vy::writeFileBytes(dlg.GetPath().utf8_string(), vy::sysex::panelDump(ctx_.deviceId, p.data()), err)) {
         wxMessageBox(U8(err), "Export", wxOK | wxICON_ERROR, this);
-    else
-        appendLog("Exported the editor's sound to " + dlg.GetPath());
+        return false;
+    }
+    appendLog("Exported the editor's sound to " + dlg.GetPath());
+    return true;
+}
+
+// Asks once about everything unsaved. False: stay open, because something was to be saved and was not.
+bool MainFrame::saveChangesHandled() {
+    wxArrayString what;
+    if (librarian_->dirty()) what.Add("the library");
+    if (editor_->dirty()) what.Add("the sound in the editor");
+    if (what.empty()) return true;
+    wxString list = what[0];
+    for (size_t i = 1; i < what.size(); ++i) list += (i + 1 == what.size() ? " and " : ", ") + what[i];
+    if (wxMessageBox("Save changes to " + list + "?", "Save changes", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+        return true;
+    if (librarian_->dirty() && !fileSave(false)) return false;
+    if (editor_->dirty() && !exportPreset()) return false;
+    return true;
 }
 
 void MainFrame::onClose(wxCloseEvent& e) {
-    if (e.CanVeto()) {
-        if (librarian_->dirty()) {
-            int r = wxMessageBox("The library has unsaved changes. Save before closing?", kTitle,
-                                 wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
-            if (r == wxCANCEL || (r == wxYES && !fileSave(false))) {
-                e.Veto();
-                return;
-            }
-        }
-        if (editor_->dirty() && wxMessageBox("The sound in the editor has unsaved changes. Close anyway?", kTitle,
-                                             wxYES_NO | wxICON_QUESTION, this) != wxYES) {
-            e.Veto();
-            return;
-        }
+    if (e.CanVeto() && !saveChangesHandled()) {
+        e.Veto();
+        return;
     }
     closing_ = true;
     timer_.Stop();

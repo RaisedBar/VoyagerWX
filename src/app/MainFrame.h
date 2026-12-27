@@ -39,6 +39,7 @@ private:
     void adoptDeviceId(const vy::sysex::Message& msg);
     void onTimer(wxTimerEvent&);
     void onClose(wxCloseEvent& e);
+    bool saveChangesHandled();  // the question when closing
 
     void fileNew();
     void fileOpen();
@@ -47,7 +48,7 @@ private:
     void mergeLibrary();
     void exportBank();
     void importPreset();
-    void exportPreset();
+    bool exportPreset();
     void checkConnectionNow();
     void checkConnection(int64_t now);
     void handleConnectionEvent(vy::ConnectionMonitor::Event ev);
