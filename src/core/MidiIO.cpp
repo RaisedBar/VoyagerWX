@@ -88,9 +88,14 @@ void MidiIO::closeInput() {
         try {
             in_->cancelCallback();
             in_->closePort();
+            in_.reset();
         } catch (const RtMidiError&) {
+            // RtMidi 6.0.0 on Windows: when the device has gone (unplugged or switched off),
+            // closePort frees a SysEx buffer, fails and leaves the port marked open; deleting
+            // the object would run closePort again and free the buffer twice, corrupting the
+            // heap. Leave the object alive instead: a small leak, once per lost device.
+            (void)in_.release();
         }
-        in_.reset();
     }
     inName_.clear();
     std::lock_guard<std::mutex> lock(cbMutex_);
