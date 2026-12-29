@@ -8,6 +8,7 @@
 #include <wx/stattext.h>
 #include <wx/stdpaths.h>
 #include <wx/textctrl.h>
+#include <wx/timer.h>
 #include <wx/webview.h>
 
 #include <unordered_map>
@@ -166,9 +167,39 @@ wxString pageHtml(const std::vector<Part>& parts) {
     return html;
 }
 
+// Closes the help dialog, but not before its web view has finished starting. wxWidgets' Edge
+// web view (3.3.1, 3.3.3) uses itself when that is done, some 100 ms after it was made: if F1 and Escape were pressed
+// quickly, the dialog and the web view were gone by then, and the program crashed.
+class Closer {
+public:
+    explicit Closer(wxDialog& dlg) : dlg_(dlg) {
+        // In case the web view never starts.
+        timer_.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ready(); });
+    }
+    void waitForWebView() {
+        waiting_ = true;
+        timer_.StartOnce(5000);
+    }
+    void ready() {
+        timer_.Stop();
+        waiting_ = false;
+        if (result_ != wxID_NONE) close(result_);
+    }
+    void close(int result) {
+        result_ = result;
+        if (!waiting_ && dlg_.IsModal()) dlg_.EndModal(result);
+    }
+
+private:
+    wxDialog& dlg_;
+    wxTimer timer_;
+    bool waiting_ = false;
+    int result_ = wxID_NONE;
+};
+
 // Shows 'html' in a web view inside 'dlg'. Returns false if no web view backend is available
 // (e.g. the WebView2 runtime is not installed), so the caller can use a text box instead.
-bool addWebView(wxDialog& dlg, wxSizer* sizer, const wxString& html, bool shortcuts) {
+bool addWebView(wxDialog& dlg, Closer& closer, wxSizer* sizer, const wxString& html, bool shortcuts) {
 #if wxUSE_WEBVIEW
     wxString backend = wxWebViewBackendDefault;
 #if defined(__WXMSW__) && wxUSE_WEBVIEW_EDGE
@@ -183,20 +214,28 @@ bool addWebView(wxDialog& dlg, wxSizer* sizer, const wxString& html, bool shortc
 #endif
     wxWebView* web = wxWebView::New(config);
     if (!web) return false;
+#ifdef __WXMSW__
+    web->Bind(wxEVT_WEBVIEW_CREATED, [&closer](wxWebViewEvent& e) {
+        closer.ready();
+        e.Skip();
+    });
+    closer.waitForWebView();
+#endif
     if (!web->Create(&dlg, wxID_ANY, wxString(), wxDefaultPosition, dlg.FromDIP(wxSize(660, 460)))) {
         web->Destroy();
+        closer.ready();
         return false;
     }
     web->EnableContextMenu(false);
     web->EnableAccessToDevTools(false);
-    web->Bind(wxEVT_WEBVIEW_NAVIGATING, [&dlg, shortcuts](wxWebViewEvent& e) {
+    web->Bind(wxEVT_WEBVIEW_NAVIGATING, [&closer, shortcuts](wxWebViewEvent& e) {
         const wxString url = e.GetURL();
         if (!url.StartsWith("apphelp:")) return;  // the page itself
         e.Veto();
         if (url == "apphelp:close")
-            dlg.EndModal(wxID_OK);
+            closer.close(wxID_OK);
         else if (url == "apphelp:shortcuts" && shortcuts)
-            dlg.EndModal(wxID_MORE);
+            closer.close(wxID_MORE);
     });
     // Put the keyboard (and the screen reader) in the page once it is shown.
     web->SetLabel(wxString());  // otherwise screen readers say "wxWebView"
@@ -219,6 +258,7 @@ bool addWebView(wxDialog& dlg, wxSizer* sizer, const wxString& html, bool shortc
     return true;
 #else
     (void)dlg;
+    (void)closer;
     (void)sizer;
     (void)html;
     (void)shortcuts;
@@ -243,9 +283,10 @@ void show(wxWindow* focus, wxWindow* parent, std::function<void()> shortcuts) {
     const wxString title = parts.front().title;
     wxDialog dlg(parent, wxID_ANY, "Help", wxDefaultPosition, wxDefaultSize,
                  wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    Closer closer(dlg);
     auto* s = new wxBoxSizer(wxVERTICAL);
     wxTextCtrl* text = nullptr;
-    if (!addWebView(dlg, s, pageHtml(parts), static_cast<bool>(shortcuts))) {
+    if (!addWebView(dlg, closer, s, pageHtml(parts), static_cast<bool>(shortcuts))) {
         // Fallback: the same help as plain text in a read-only text box.
         wxString plain = compose(focus);
         plain.Replace("\n", "\r\n");
@@ -257,20 +298,22 @@ void show(wxWindow* focus, wxWindow* parent, std::function<void()> shortcuts) {
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     if (shortcuts) {
         auto* keys = new wxButton(&dlg, wxID_ANY, "&Keyboard shortcuts");
-        keys->Bind(wxEVT_BUTTON, [&dlg](wxCommandEvent&) { dlg.EndModal(wxID_MORE); });
+        keys->Bind(wxEVT_BUTTON, [&closer](wxCommandEvent&) { closer.close(wxID_MORE); });
         buttons->Add(keys, 0, wxRIGHT, dlg.FromDIP(8));
     }
     auto* close = new wxButton(&dlg, wxID_OK, "Close");
     close->SetDefault();
+    // Also what Escape and the window's close button press (see SetEscapeId).
+    close->Bind(wxEVT_BUTTON, [&closer](wxCommandEvent&) { closer.close(wxID_OK); });
     buttons->Add(close);
     dlg.SetEscapeId(wxID_OK);
     s->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, dlg.FromDIP(8));
     dlg.SetSizerAndFit(s);
     dlg.CentreOnParent();
     // Shift+F1 on the dialog's own controls moves on to the shortcut list.
-    dlg.Bind(wxEVT_CHAR_HOOK, [&dlg, shortcuts](wxKeyEvent& e) {
+    dlg.Bind(wxEVT_CHAR_HOOK, [&closer, shortcuts](wxKeyEvent& e) {
         if (shortcuts && e.GetKeyCode() == WXK_F1 && e.ShiftDown())
-            dlg.EndModal(wxID_MORE);
+            closer.close(wxID_MORE);
         else
             e.Skip();
     });
