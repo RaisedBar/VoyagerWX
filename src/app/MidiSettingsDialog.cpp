@@ -24,19 +24,12 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
     for (int d = 0; d < 128; ++d) devs.Add(wxString::Format("%d (SysEx byte 0x%02X)", d + 1, d));
     device_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, devs);
     device_->SetSelection(std::clamp(s.deviceId, 0, 127));
-    wxArrayString banks;
-    banks.Add("CC 0 (bank select MSB)");
-    banks.Add("CC 32 (bank select LSB)");
-    banks.Add("CC 0 and CC 32");
-    bankSelect_ = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, banks);
-    bankSelect_->SetSelection(static_cast<int>(s.bankSelect));
     logChannel_ = new wxCheckBox(this, wxID_ANY, "Log channel messages (CC / program change) as well as SysEx");
     logChannel_->SetValue(s.logChannel);
     a11y::setName(in_, "MIDI input port, from synth");
     a11y::setName(out_, "MIDI output port, to synth");
     a11y::setName(channel_, "MIDI channel");
     a11y::setName(device_, "SysEx device ID, as shown on the Voyager");
-    a11y::setName(bankSelect_, "Bank select controller");
 
     // Each label must precede its control in tab order so its mnemonic (Alt+letter) and
     // screen-reader label association point at the right control.
@@ -50,8 +43,7 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
     row("MIDI &output (to synth):", out_, wxEXPAND);
     row("MIDI &channel:", channel_, 0);
     row("SysEx &device ID:", device_, 0);
-    row("&Bank select:", bankSelect_, 0);
-    logChannel_->MoveAfterInTabOrder(bankSelect_);
+    logChannel_->MoveAfterInTabOrder(device_);
     grid->AddSpacer(1);
     grid->Add(logChannel_);
 
@@ -82,8 +74,6 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
               "Mode.");
     help::set(device_, "SysEx device ID",
               "Must match the SysEx device ID in the Voyager's Master Mode, which shows it as 1 to 128.");
-    help::set(bankSelect_, "Bank select",
-              "Which bank select controller is sent before a program change to choose one of the Voyager's 7 banks.");
     help::set(logChannel_, "Log channel messages",
               "Also show controllers and program changes in the MIDI log, not just SysEx.");
     help::set(refresh, "Rescan ports", "Lists the MIDI ports again, for example after connecting an interface.");
@@ -121,7 +111,6 @@ MidiSettings MidiSettingsDialog::settings() const {
     s.outPort = out_->GetSelection() > 0 ? out_->GetStringSelection() : wxString();
     s.channel = std::max(0, channel_->GetSelection());
     s.deviceId = std::max(0, device_->GetSelection());
-    s.bankSelect = static_cast<BankSelectMode>(std::max(0, bankSelect_->GetSelection()));
     s.logChannel = logChannel_->GetValue();
     return s;
 }

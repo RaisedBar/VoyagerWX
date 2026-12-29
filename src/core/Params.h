@@ -53,6 +53,10 @@ struct ParamDef {
     Format format = Format::Number;
     int min = 0, max = 0;     // model value range (raw field value; signed fields are sign-extended)
     bool isSigned = false;    // the field is a two's complement number
+    // The Voyager stores most switches and selectors the other way round: the field holds this
+    // minus the value. -1 = stored as it is.
+    int storedFrom = -1;
+    bool ccReversed = false;  // a switch that is on at CC 0-63 and off at 64-127
     const List* choices = nullptr;
     std::string page, group, name;
     int defaultValue = 0;

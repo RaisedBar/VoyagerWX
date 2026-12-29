@@ -8,7 +8,6 @@ struct MidiSettings {
     wxString inPort, outPort;
     int channel = 0;   // 0-15
     int deviceId = 0;  // SysEx device ID 0-127
-    BankSelectMode bankSelect = BankSelectMode::Cc0;
     bool logChannel = false;
 };
 
@@ -24,6 +23,5 @@ private:
     wxChoice* out_;
     wxChoice* channel_;
     wxChoice* device_;
-    wxChoice* bankSelect_;
     wxCheckBox* logChannel_;
 };

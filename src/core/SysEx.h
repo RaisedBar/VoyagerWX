@@ -87,9 +87,8 @@ std::vector<Bytes> split(const Bytes& data);
 Bytes packBits(const Bytes& data, size_t packedSize);
 Bytes unpackBits(const Bytes& packed, size_t dataSize);
 
-// Finds the 128 presets in an all presets dump. Its layout is not documented; the presets
-// are located by trying record sizes and offsets until every record looks like a valid
-// sound (switch / selector fields in range, readable names). See SysEx.cpp.
+// Finds the 128 presets in an all presets dump. Its layout is not documented, but was found with a
+// real Voyager. See SysEx.cpp.
 struct BankDecode {
     bool ok = false;
     std::vector<Bytes> presets;  // 128 sounds of 125 bytes

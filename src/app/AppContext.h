@@ -11,17 +11,12 @@
 #include "SysEx.h"
 #include "TransferQueue.h"
 
-// How a bank is selected with MIDI Bank Select. The manual says the Voyager responds to Bank
-// Select but not which controller it uses, so this is a setting.
-enum class BankSelectMode { Cc0 = 0, Cc32 = 1, Both = 2 };
-
 struct AppContext {
     vy::MidiIO midi;
     vy::TransferQueue queue{[this](const vy::Bytes& b) { return sendRaw(b); }};
 
     int channel = 0;      // MIDI channel 0-15 used for CCs / program change
     uint8_t deviceId = 0;  // SysEx device ID 0-127
-    BankSelectMode bankSelect = BankSelectMode::Cc0;
     bool logChannelMessages = false;
     bool quietConnectionCheck = false;  // don't log routine connection checks (panel dump requests / replies)
 
@@ -72,14 +67,11 @@ struct AppContext {
         return midi.send(b);
     }
 
-    // Bank Select (0-6 = A-G) as one or two control changes, per the MIDI settings.
+    // Bank Select (0-6 = A-G). The Voyager needs both controllers, with the bank in CC 32, and changes
+    // bank when the program change arrives. With only one of them it stays in its bank.
     vy::Bytes bankSelectMessage(int bank) const {
-        const uint8_t st = static_cast<uint8_t>(0xB0 | (channel & 0x0F)), v = static_cast<uint8_t>(bank & 0x7F);
-        switch (bankSelect) {
-            case BankSelectMode::Cc32: return {st, 32, v};
-            case BankSelectMode::Both: return {st, 0, v, st, 32, v};
-            default: return {st, 0, v};
-        }
+        const uint8_t st = static_cast<uint8_t>(0xB0 | (channel & 0x0F));
+        return {st, 0, 0, st, 32, static_cast<uint8_t>(bank & 0x7F)};
     }
     vy::Bytes programChangeMessage(int program) const {
         return {static_cast<uint8_t>(0xC0 | (channel & 0x0F)), static_cast<uint8_t>(program & 0x7F)};

@@ -322,7 +322,6 @@ void MainFrame::loadSettings() {
     settings_.outPort = cfg->Read("midi/out", "");
     settings_.channel = static_cast<int>(cfg->ReadLong("midi/channel", 0));
     settings_.deviceId = std::clamp(static_cast<int>(cfg->ReadLong("midi/device", 0)), 0, 127);
-    settings_.bankSelect = static_cast<BankSelectMode>(std::clamp(static_cast<int>(cfg->ReadLong("midi/bankSelect", 0)), 0, 2));
     settings_.logChannel = cfg->ReadBool("midi/logChannel", false);
     // First run: no saved connection and no ports ever chosen in MIDI Settings.
     firstRun_ = !wxFileName::FileExists(ConnectionStore::filePath()) && settings_.inPort.empty() &&
@@ -397,7 +396,6 @@ void MainFrame::saveSettings() {
     cfg->Write("midi/out", settings_.outPort);
     cfg->Write("midi/channel", settings_.channel);
     cfg->Write("midi/device", settings_.deviceId);
-    cfg->Write("midi/bankSelect", static_cast<int>(settings_.bankSelect));
     cfg->Write("midi/logChannel", settings_.logChannel);
     cfg->Flush();
 }
@@ -407,7 +405,6 @@ void MainFrame::applyMidiSettings(bool showErrors) {
     ctx_.queue.cancelAll();
     ctx_.channel = settings_.channel;
     ctx_.deviceId = static_cast<uint8_t>(settings_.deviceId);
-    ctx_.bankSelect = settings_.bankSelect;
     ctx_.logChannelMessages = settings_.logChannel;
     std::string err;
     wxString errors;

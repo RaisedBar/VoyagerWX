@@ -44,6 +44,7 @@ Preset Preset::fromData(const Bytes& data) {
 int Preset::get(const ParamDef& d) const {
     uint32_t v = readBits(data_, d.lo.pos, d.lo.width);
     if (d.hi.width) v |= readBits(data_, d.hi.pos, d.hi.width) << d.lo.width;
+    if (d.storedFrom >= 0) return std::clamp(d.storedFrom - static_cast<int>(v), d.min, d.max);
     int w = d.width();
     if (d.isSigned && w > 0 && w < 32 && (v & (1u << (w - 1)))) return static_cast<int>(v) - (1 << w);
     return static_cast<int>(v);
@@ -51,6 +52,7 @@ int Preset::get(const ParamDef& d) const {
 
 void Preset::set(const ParamDef& d, int value) {
     value = std::clamp(value, d.min, d.max);
+    if (d.storedFrom >= 0) value = d.storedFrom - value;
     uint32_t v = static_cast<uint32_t>(value);  // two's complement for signed fields
     writeBits(data_, d.lo.pos, d.lo.width, v);
     if (d.hi.width) writeBits(data_, d.hi.pos, d.hi.width, v >> d.lo.width);
@@ -59,7 +61,7 @@ void Preset::set(const ParamDef& d, int value) {
 std::string Preset::name() const {
     std::string s;
     for (int i = 0; i < kNameLength; ++i) {
-        uint8_t c = data_[static_cast<size_t>(kNameOffset + i)];
+        uint8_t c = data_[static_cast<size_t>(kNameOffset + i)] & 0x7F;  // bit 7 marks the end of a line
         if (c == 0) c = ' ';
         s.push_back(c >= 32 && c < 127 ? static_cast<char>(c) : '?');
     }
@@ -71,7 +73,10 @@ void Preset::setName(const std::string& name) {
     for (int i = 0; i < kNameLength; ++i) {
         char c = i < static_cast<int>(name.size()) ? name[static_cast<size_t>(i)] : ' ';
         unsigned char u = static_cast<unsigned char>(c);
-        data_[static_cast<size_t>(kNameOffset + i)] = (u >= 32 && u < 127) ? u : '?';
+        u = (u >= 32 && u < 127) ? u : '?';
+        // Bit 7 is set on the last character of each line in presets stored on the Voyager: keep it.
+        uint8_t& at = data_[static_cast<size_t>(kNameOffset + i)];
+        at = static_cast<uint8_t>((at & 0x80) | u);
     }
 }
 

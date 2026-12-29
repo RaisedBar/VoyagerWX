@@ -83,40 +83,27 @@ Bytes unpackBits(const Bytes& packed, size_t dataSize) {
 
 // ---- All presets dump ----------------------------------------------------------------------
 //
-// The dump format document describes single sounds only. Reports from users who decoded bank
-// dumps say a bank is one message of 18,732 bytes (without F0 / F7) with presets 146 MIDI
-// bytes and 2 bits (1,024 bits = 128 bytes) apart, i.e. 3 more bytes than a single preset.
-// Rather than rely on that, the decoder tries each plausible record size and starting bit
-// and accepts a layout only if all 128 records pass checks that random data almost never
-// passes: the 3 octave selectors (0-5), the 4 mod bus source / destination selectors (0-5),
-// the 8 pot map sources / destinations (0-39) and the 2 pitch bend amounts (0-10). The name
-// (24 characters) is then looked for at byte 84 (as in a single preset) or at byte 87 (3
-// extra bytes before the name). The record is converted to the single-preset layout.
+// The dump format document describes single sounds only. This layout was found with a real Voyager
+// (2026-12-29), where all 128 records of each of the 7 banks equalled the single preset dumps: 24 bits before the first
+// record, then 128 records of 1,024 bits, each a sound as in a single preset dump and 3 more bytes.
+// A dump is accepted only if the pot map sources / destinations (0-39) and pitch bend amounts (0-10) of
+// every record are in range and nearly all names are readable, which random data practically never is.
 namespace {
 
+constexpr int kBankStart = 24, kBankStride = 1024;  // bits
+
 bool plausible(const Bytes& rec) {
-    auto bits = [&](int byte, int bit, int width) {
-        return static_cast<int>(readBits(rec, static_cast<size_t>(byte * 8 + bit), width));
-    };
-    if (bits(78, 2, 3) > 5 || bits(78, 5, 3) > 5 || bits(79, 0, 3) > 5) return false;  // octaves
-    if (bits(76, 2, 3) > 5 || bits(76, 5, 3) > 5 || bits(77, 2, 3) > 5 || bits(77, 5, 3) > 5) return false;
     for (int m = 0; m < 8; ++m)
-        if (bits(m, 0, 6) > 39) return false;  // pot map sources / destinations
-    if (bits(11, 0, 4) > 10 || bits(11, 4, 4) > 10) return false;  // pitch bend amounts
-    return true;
+        if ((rec[static_cast<size_t>(m)] & 0x3F) > 39) return false;
+    return (rec[11] & 0x0F) <= 10 && (rec[11] >> 4) <= 10;
 }
 
-int readableNames(const std::vector<Bytes>& recs, int nameAt) {
-    int n = 0;
-    for (const Bytes& r : recs) {
-        bool ok = true;
-        for (int i = 0; i < kNameLength && ok; ++i) {
-            uint8_t c = r[static_cast<size_t>(nameAt + i)];
-            ok = c == 0 || (c >= 32 && c < 127);
-        }
-        n += ok ? 1 : 0;
+bool readableName(const Bytes& rec) {
+    for (int i = 0; i < kNameLength; ++i) {
+        const uint8_t c = rec[static_cast<size_t>(kNameOffset + i)] & 0x7F;
+        if (c != 0 && (c < 32 || c == 127)) return false;
     }
-    return n;
+    return true;
 }
 
 }  // namespace
@@ -124,53 +111,27 @@ int readableNames(const std::vector<Bytes>& recs, int nameAt) {
 BankDecode decodeBank(const Bytes& payload) {
     BankDecode result;
     const size_t totalBits = payload.size() * 7;
-    const Bytes stream = unpackBits(payload, (totalBits + 7) / 8);
-    // Record sizes in bits: 128 bytes (reported), 125 bytes, 143 / 144 / 146 MIDI bytes.
-    const int strides[] = {1024, 1000, 1001, 1008, 1022};
-    for (int stride : strides) {
-        const int recBytes = std::max(kDataSize, stride / 8);
-        for (int offset = 0; offset <= 96; ++offset) {
-            if (static_cast<size_t>(offset) + static_cast<size_t>(stride) * (kPresetsPerBank - 1) +
-                    static_cast<size_t>(recBytes) * 8 > totalBits)
-                break;
-            std::vector<Bytes> recs;
-            recs.reserve(kPresetsPerBank);
-            bool ok = true;
-            for (int k = 0; k < kPresetsPerBank && ok; ++k) {
-                Bytes rec(static_cast<size_t>(recBytes), 0);
-                const size_t base = static_cast<size_t>(offset) + static_cast<size_t>(stride) * k;
-                for (int i = 0; i < recBytes; ++i)
-                    rec[static_cast<size_t>(i)] = static_cast<uint8_t>(readBits(stream, base + i * 8u, 8));
-                ok = plausible(rec);
-                recs.push_back(std::move(rec));
-            }
-            if (!ok) continue;
-            // Find the names.
-            int nameAt = -1, best = 0;
-            for (int at : {kNameOffset, kNameOffset + 3}) {
-                if (at + kNameLength > recBytes) continue;
-                int n = readableNames(recs, at);
-                if (n > best) {
-                    best = n;
-                    nameAt = at;
-                }
-            }
-            if (nameAt < 0 || best < kPresetsPerBank - 8) continue;  // allow a few odd characters
-            for (const Bytes& r : recs) {
-                Bytes sound(r.begin(), r.begin() + kNameOffset);
-                sound.insert(sound.end(), r.begin() + nameAt, r.begin() + nameAt + (kDataSize - kNameOffset));
-                result.presets.push_back(std::move(sound));
-            }
-            result.ok = true;
-            char buf[160];
-            std::snprintf(buf, sizeof buf, "128 presets found: %d bits apart starting at bit %d, names at byte %d",
-                          stride, offset, nameAt);
-            result.info = buf;
-            return result;
+    int readable = 0;
+    bool ok = totalBits >= static_cast<size_t>(kBankStart + kBankStride * (kPresetsPerBank - 1) + kDataSize * 8);
+    if (ok) {
+        const Bytes stream = unpackBits(payload, (totalBits + 7) / 8);
+        for (int k = 0; k < kPresetsPerBank && ok; ++k) {
+            Bytes rec(kDataSize, 0);
+            for (size_t i = 0; i < rec.size(); ++i)
+                rec[i] = static_cast<uint8_t>(readBits(stream, static_cast<size_t>(kBankStart + kBankStride * k) + i * 8, 8));
+            ok = plausible(rec);
+            readable += readableName(rec) ? 1 : 0;
+            result.presets.push_back(std::move(rec));
         }
     }
-    result.info = "The layout of this bank dump was not recognised (" + std::to_string(payload.size()) +
-                  " data bytes). Fetch the presets one at a time instead.";
+    result.ok = ok && readable >= kPresetsPerBank - 8;  // allow a few odd characters
+    if (result.ok) {
+        result.info = "128 presets found";
+    } else {
+        result.presets.clear();
+        result.info = "The layout of this bank dump was not recognised (" + std::to_string(payload.size()) +
+                      " data bytes). Fetch the presets one at a time instead.";
+    }
     return result;
 }
 

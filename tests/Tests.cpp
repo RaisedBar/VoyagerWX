@@ -117,6 +117,10 @@ static void testValues() {
     CHECK(valueFromCc(def(P::GlideOn), 63) == 0 && valueFromCc(def(P::GlideOn), 64) == 1);
     CHECK(ccFromValue(def(P::GlideOn), 1) == 127);
     CHECK(valueFromCc(def(P::FilterMode), 100) == 1);
+    // A real Voyager takes 80-95 as the octaves' 6th position and something else above.
+    CHECK(ccFromValue(def(P::Osc1Octave), 5) >= 80 && ccFromValue(def(P::Osc1Octave), 5) <= 95);
+    CHECK(ccFromValue(def(P::Osc3LoFreq), 1) == 0 && ccFromValue(def(P::Osc3LoFreq), 0) == 127);
+    CHECK(valueFromCc(def(P::Osc3LoFreq), 63) == 1 && valueFromCc(def(P::Osc3LoFreq), 64) == 0);
 }
 
 static void testPreset() {
@@ -149,6 +153,35 @@ static void testPreset() {
     CHECK(p.name() == "Caf??");
     p.setName("Bass  ");
     CHECK(p.name() == "Bass");
+    // Bit 7 of the last character of a line, as a real Voyager stores it.
+    Bytes marked = p.data();
+    for (int i = 0; i < kNameLength; ++i) marked[static_cast<size_t>(kNameOffset + i)] = "Wet'n WobblyPopTop      "[i];
+    marked[kNameOffset + 11] |= 0x80;
+    marked[kNameOffset + 23] |= 0x80;
+    p = Preset::fromData(marked);
+    CHECK(p.name() == "Wet'n WobblyPopTop");
+    p.setName(p.name());
+    CHECK(p.data() == marked);
+    p.setName("Bass");
+    CHECK(p.name() == "Bass" && p.data()[kNameOffset + 11] == 0xA0 && p.data()[kNameOffset + 23] == 0xA0);
+
+    // Fields as a real Voyager stored them after a control change: position -> bits.
+    Preset s;
+    auto stored = [&](P id, int value) {
+        s.set(id, value);
+        CHECK(s.get(id) == value);
+        const ParamDef& d = def(id);
+        return static_cast<int>(readBits(s.data(), d.lo.pos, d.lo.width));
+    };
+    for (P id : {P::Osc1Octave, P::Osc2Octave, P::Osc3Octave, P::WheelSource, P::WheelDest, P::PedalSource, P::PedalDest})
+        CHECK(stored(id, 0) == 7 && stored(id, 1) == 6 && stored(id, 5) == 2);
+    for (P id : {P::LfoSync, P::WheelShaping, P::PedalShaping}) CHECK(stored(id, 0) == 3 && stored(id, 3) == 0);
+    for (P id : {P::Sync12, P::Fm31, P::GlideOn, P::ExtOn, P::Osc1On, P::Osc2On, P::Osc3On, P::NoiseOn, P::FilterMode,
+                 P::ReleaseOn, P::EnvGate, P::Osc3LoFreq})
+        CHECK(stored(id, 0) == 1 && stored(id, 1) == 0);
+    CHECK(stored(P::Osc3KbCtrl, 0) == 0 && stored(P::Osc3KbCtrl, 1) == 1);
+    Preset odd;  // octave bits 0 and 1 are not positions
+    CHECK(odd.get(P::Osc1Octave) == 5);
 }
 
 // The documented byte / bit positions in the MIDI message, with byte 1 = the manufacturer ID
@@ -216,11 +249,11 @@ static void testDumpLayout() {
     CHECK(parts.size() == 2);
 }
 
-// A bank dump laid out as users have reported it: 128-byte records (3 extra bytes before the
-// name), 1,024 bits apart, starting a few bits in.
-static Bytes makeBankPayload(std::vector<Preset>& presets, int offsetBits) {
+// A bank dump laid out as a real Voyager sends it: 128 records of 1,024 bits, 24 bits in.
+static Bytes makeBankPayload(std::vector<Preset>& presets) {
+    const int offsetBits = 24;
     const int stride = 1024;
-    const size_t bits = static_cast<size_t>(offsetBits) + stride * 128 + 40;
+    const size_t bits = static_cast<size_t>(offsetBits) + stride * 128;
     Bytes stream((bits + 7) / 8, 0);
     presets.clear();
     for (int k = 0; k < 128; ++k) {
@@ -230,9 +263,8 @@ static Bytes makeBankPayload(std::vector<Preset>& presets, int offsetBits) {
         p.set(P::Osc2Octave, k % 6);
         p.set(P::PotMap3Dest, k % 40);
         presets.push_back(p);
-        Bytes rec(p.data().begin(), p.data().begin() + kNameOffset);
+        Bytes rec = p.data();
         rec.insert(rec.end(), {0x11, 0x22, 0x33});
-        rec.insert(rec.end(), p.data().begin() + kNameOffset, p.data().end());
         for (size_t i = 0; i < rec.size(); ++i)
             writeBits(stream, static_cast<size_t>(offsetBits) + static_cast<size_t>(stride) * k + i * 8, 8, rec[i]);
     }
@@ -241,8 +273,9 @@ static Bytes makeBankPayload(std::vector<Preset>& presets, int offsetBits) {
 
 static void testBankDecode() {
     std::vector<Preset> presets;
-    for (int offset : {0, 10, 17}) {
-        Bytes payload = makeBankPayload(presets, offset);
+    {
+        Bytes payload = makeBankPayload(presets);
+        CHECK(payload.size() == 18728);
         auto d = sysex::decodeBank(payload);
         CHECK(d.ok);
         CHECK(d.presets.size() == 128);
@@ -316,7 +349,7 @@ static void testLibrary() {
     CHECK(!lib.slot(0).hasData && lib.filledCount() == 1);
     // A bank dump in a file fills the bank.
     std::vector<Preset> presets;
-    Bytes payload = makeBankPayload(presets, 10);
+    Bytes payload = makeBankPayload(presets);
     Bytes msg = {0xF0, 0x04, 0x01, 0x00, 0x01};
     msg.insert(msg.end(), payload.begin(), payload.end());
     msg.push_back(0xF7);

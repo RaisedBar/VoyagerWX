@@ -158,8 +158,7 @@ Connect both MIDI IN and MIDI OUT (the Voyager has 5-pin DIN MIDI only). In Mast
 - note the **SYSEX DEVICE ID**, and choose the same in MIDI > Settings
 
 **MIDI > Settings** selects the ports, the MIDI channel, the SysEx device ID (shown 1-128 as on
-the Voyager; the SysEx byte is taken to be one less) and which controller selects banks
-(see *Limitations*).
+the Voyager; the SysEx byte is taken to be one less).
 
 ### First run: finding the Voyager
 
@@ -224,7 +223,7 @@ something changed) via a temporary file, read at start-up with priority over the
 MIDI Settings, with the same fallback to a port of the same name with a different index, and
 the same announcement when saved ports are missing. `DeviceId` is the SysEx byte (0-127). The
 options are read at start-up; restart after editing them. Delete the file to forget the
-connection. The bank select controller and other preferences are stored by wxWidgets (registry
+connection. Other preferences are stored by wxWidgets (registry
 on Windows, preferences file on macOS).
 
 ### Announcing changes from the synth
@@ -383,9 +382,9 @@ and labels with Alt-key mnemonics placed directly before their controls.
 
 ### Testing status
 
-- **Never tested with a real Voyager.** Everything that talks to the synth follows the
-  documentation only: SysEx requests and replies, live CC editing, panel dumps, preset writes,
-  bank select, connection checks.
+- **Tested with a real Voyager on 2026-12-29**, with small test programs that use the editor's core code: panel and
+  preset requests, bank dumps, bank select, sending the panel, and every control change except the envelope gate and the
+  master volume. Writing presets to the Voyager has not been tried.
 - `VoyagerTests` covers the core library (about 4,000 checks): the parameter table (no two
   fields share a bit, all inside the 125 bytes), the dump layout against cells of Moog's tables,
   packing, parsing, the bank decoder, CC conversion, the library files, the transfer queue, the
@@ -427,19 +426,21 @@ and labels with Alt-key mnemonics placed directly before their controls.
 - **Pedal destination:** the manual's CC chart repeats the source list for CC 72; the editor
   uses the destination list (pitch, osc 2, osc 3, filter, wave, LFO rate/PGM). The chart also
   prints the oscillator 3 frequency LSB as CC 45; it is 44.
-- **Osc 3 frequency switch** (CC 80): "on" is taken to be the LO range.
-- **Bank select:** the manual says the Voyager responds to Bank Select, not on which controller.
-  The default is CC 0; MIDI Settings offers CC 32 or both.
+- **Osc 3 frequency switch** (CC 80): 0-63 is LO and 64-127 HI, judging by the "Default PROG" preset in
+  the synth.
+- **Switches and selectors in the dump:** most are stored the other way round, which Moog's tables do not say:
+  a switch is 0 when on, the octaves and mod bus selectors are 7 minus the position, and LFO sync and shaping 3 minus
+  it. Checked with a real Voyager. The keyboard control switch of oscillator 3 is not reversed.
+- **Bank select:** the manual does not say which controllers are used. A real Voyager needs CC 0 and CC 32
+  together, with the bank (0-6) in CC 32, and changes bank at the next program change.
 - **Device ID:** the Voyager's menu shows 1-128; the SysEx byte is taken to be the menu value
   minus one. (A dump from the Voyager corrects the setting, see *Connection checking*.)
-- **All presets dump:** its layout is not documented. Users who decoded it report 18,732 bytes
-  with presets 128 bytes apart (3 bytes more than a single preset, before the name). The decoder
-  does not rely on this: it tries record sizes and starting bits and accepts a layout only if
-  all 128 records pass value checks that random data practically never passes, and the names
-  are readable. If no layout passes, the bank is not loaded and the log says so; use *Fetch
-  shown* instead. Bank dumps are never sent to the Voyager; writes always use single preset
-  dumps.
-- **Preset names:** stored as 24 bytes, taken to be ASCII. Other bytes are shown as "?".
+- **All presets dump:** its layout is not documented. A real Voyager sends 18,734 bytes: after the command byte
+  come 24 bits, then 128 records of 1,024 bits, each a sound as in a single preset dump and 3 more bytes. A dump is
+  accepted only if every record passes value checks and the names are readable. Otherwise the log says so; use *Fetch
+  shown* instead. Bank dumps are never sent to the Voyager; writes always use single preset dumps.
+- **Preset names:** stored as 24 ASCII bytes. In presets stored on the Voyager, bit 7 of the last character of
+  each of the two lines is set; it is kept. Other bytes are shown as "?".
 - **Init:** built from Appendix C. The appendix's pot map 3 rows are misaligned; the editor
   uses source mod wheel (Edit Mode 5.4), destination filter spacing, direction normal,
   amount off. The init name is "Init" (the Voyager uses "Preset XXX Default PROG").

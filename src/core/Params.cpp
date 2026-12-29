@@ -202,7 +202,7 @@ ParamTable::ParamTable() {
     b.toggle(P::Fm31, "osc.fm31", {bit(79, 4), 1}, "3-1 FM", 0, 78);
     b.toggle(P::Osc3KbCtrl, "osc3.kbctrl", {bit(79, 5), 1}, "3 keyboard control", 1, 79);
     b.toggle(P::Osc3LoFreq, "osc3.lofreq", {bit(79, 6), 1}, "3 frequency low", 0, 80).note =
-        "On: low frequency range (LO), off: HI. The CC chart only says 0-63 off, 64-127 on.";
+        "On: low frequency range (LO), off: HI. CC values 0-63 select LO and 64-127 HI.";
     b.group = "Glide";
     b.knob16(P::GlideRate, "glide.rate", 20, "Glide rate", knob(104), 5);
     b.toggle(P::GlideOn, "glide.on", {bit(81, 1), 1}, "Glide", 0, 65);
@@ -426,6 +426,19 @@ ParamTable::ParamTable() {
         d.note = "Front-panel state in the panel dump format; not described in the manual.";
     }
 
+    // Stored the other way round (see ParamDef::storedFrom), checked with a real Voyager on 2026-12-29 by sending
+    // each CC value and reading the panel back.
+    for (P p : {P::Osc1Octave, P::Osc2Octave, P::Osc3Octave, P::WheelSource, P::WheelDest, P::PedalSource, P::PedalDest})
+        defs_[static_cast<size_t>(p)].storedFrom = 7;
+    for (P p : {P::LfoSync, P::WheelShaping, P::PedalShaping}) defs_[static_cast<size_t>(p)].storedFrom = 3;
+    for (P p : {P::Sync12, P::Fm31, P::GlideOn, P::ExtOn, P::Osc1On, P::Osc2On, P::Osc3On, P::NoiseOn, P::FilterMode,
+                P::ReleaseOn})
+        defs_[static_cast<size_t>(p)].storedFrom = 1;
+    // These two follow from the synth's own "Default PROG" preset, compared with Appendix C.
+    defs_[static_cast<size_t>(P::EnvGate)].storedFrom = 1;
+    defs_[static_cast<size_t>(P::Osc3LoFreq)].storedFrom = 1;
+    defs_[static_cast<size_t>(P::Osc3LoFreq)].ccReversed = true;
+
     for (size_t i = 0; i < defs_.size(); ++i)
         if (defs_[i].key.empty()) throw std::logic_error("parameter missing from the table");
 
@@ -455,15 +468,15 @@ std::string formatValue(const ParamDef& d, int v) {
 }
 
 namespace {
-// Selector positions: 6 positions are 0-15, 16-31, 32-47, 48-63, 64-79, 80-127;
-// 4 positions are 32 wide.
+// Selector positions: 6 positions are 0-15, 16-31, 32-47, 48-63, 64-79, 80-95; 4 positions are 32 wide.
+// The Voyager takes 96-127 as the 6th position for the mod busses, but not for the octaves.
 int selectorStep(int count) { return count >= 6 ? 16 : 128 / std::max(1, count); }
 }  // namespace
 
 int valueFromCc(const ParamDef& d, int cc) {
     cc = std::clamp(cc, 0, 127);
     switch (d.ccKind) {
-        case CcKind::Switch: return cc >= 64 ? 1 : 0;
+        case CcKind::Switch: return (cc >= 64) != d.ccReversed ? 1 : 0;
         case CcKind::Selector: {
             int n = d.max - d.min + 1;
             return std::min(d.max, d.min + cc / selectorStep(n));
@@ -475,12 +488,10 @@ int valueFromCc(const ParamDef& d, int cc) {
 
 int ccFromValue(const ParamDef& d, int v) {
     switch (d.ccKind) {
-        case CcKind::Switch: return v ? 127 : 0;
+        case CcKind::Switch: return (v != 0) != d.ccReversed ? 127 : 0;
         case CcKind::Selector: {
             int n = d.max - d.min + 1, step = selectorStep(n), i = std::clamp(v - d.min, 0, n - 1);
-            // The middle of the position's range (the last 6-way position runs 80-127).
-            int lo = i * step, hi = (i == n - 1) ? 127 : lo + step - 1;
-            return (lo + hi) / 2;
+            return i * step + (step - 1) / 2;  // the middle of the position's range
         }
         case CcKind::Pair: return knobToCc14(v) >> 7;
         default: return std::clamp(v, 0, 127);

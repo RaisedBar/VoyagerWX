@@ -2,8 +2,8 @@
 
 It creates a virtual MIDI port called "Voyager Simulator" and answers as Moog's documents say a
 Voyager does. It shares no code with the editor, so a mistake in one does not hide in the other. It
-CANNOT show that the documents match a real Voyager: the bank dump layout, the bank select
-controller and the missing acknowledgement of writes are assumptions here too.
+CANNOT show that the documents match a real Voyager. The bank dump layout, bank select and the reversed
+switches follow what a real one did on 2026-12-29; the missing acknowledgement of writes is an assumption.
 
 Needs the teVirtualMIDI driver (installed with loopMIDI) and Python 3, no packages.
 Start:   python tools/voyager_sim.py            (Ctrl+C or the command "quit" stops it)
@@ -52,7 +52,8 @@ def make_sound(name, number):
     s[NAME_AT:NAME_AT + NAME_LENGTH] = name.ljust(NAME_LENGTH).encode()
     s[10] = number % 32                                 # sound category
     s[48:50] = (number * 500).to_bytes(2, "little")     # filter cutoff
-    s[80] = 0x02                                        # oscillator 1 on
+    # Switches and selectors, which the Voyager stores the other way round: oscillator 1 on, the rest off, 8 foot.
+    s[76:82] = bytes((0xFF, 0x4B, 0xB7, 0xFD, 0x7D, 0x03))
     return s
 
 
@@ -60,7 +61,7 @@ class Voyager:
     def __init__(self):
         self.lock = threading.RLock()
         self.banks = [[make_sound(f"Sim {chr(65 + b)}{p + 1:03d}", p) for p in range(128)] for b in range(7)]
-        self.bank = self.program = 0
+        self.bank = self.next_bank = self.program = 0
         self.panel = bytearray(self.banks[0][0])
         self.device = 0
         self.fault = "none"
@@ -96,13 +97,13 @@ class Voyager:
         self.sysex(0x02, pack(self.panel, 143))
 
     def send_bank(self):
-        # As users who decoded bank dumps describe it: 1,024 bits a preset, 3 extra bytes before the name.
-        bits, at = 0, 10
+        # As a real Voyager sends it: 24 bits, then 1,024 bits a preset, the last 3 bytes extra.
+        bits, at = 0, 24
         for s in self.banks[self.bank]:
-            record = bytes(s[:NAME_AT]) + b"\x11\x22\x33" + bytes(s[NAME_AT:])
+            record = bytes(s) + b"\x11\x22\x33"
             bits |= int.from_bytes(record, "little") << at
             at += 1024
-        self.sysex(0x01, bytes((bits >> (7 * i)) & 0x7F for i in range(18732 - 4)))
+        self.sysex(0x01, bytes((bits >> (7 * i)) & 0x7F for i in range(18728)))
 
     # ---- In ----
     def handle(self, m):
@@ -110,13 +111,15 @@ class Voyager:
         self.received[kind] = self.received.get(kind, 0) + 1
         if m[0] & 0xF0 == 0xB0 and len(m) == 3:
             self.cc[m[1]] = m[2]
-            if m[1] == 0 and m[2] < 7:
-                self.bank = m[2]
+            if m[1] == 32 and 0 in self.cc and m[2] < 7:
+                self.next_bank = m[2]  # needs CC 0 too, and takes effect at the program change
             elif m[1] in (19, 51):  # filter cutoff, 14 bits
                 v = self.cc.get(19, 0) << 7 | self.cc.get(51, 0)
                 self.panel[48:50] = ((v << 2) | (v >> 12)).to_bytes(2, "little")
         elif m[0] & 0xF0 == 0xC0 and len(m) == 2:
             self.program = m[1]
+            self.bank = self.next_bank
+            self.cc.pop(0, None)
             self.panel = bytearray(self.banks[self.bank][self.program])
         elif m[0] == 0xF0:
             self.handle_sysex(m)
