@@ -104,6 +104,9 @@ def class_of(hwnd):
     return buffer.value
 
 
+NO_MIDI = "EDITOR_NO_MIDI"
+
+
 class App:
     """One copy of the program on a hidden desktop of its own."""
 
@@ -117,6 +120,11 @@ class App:
         if not self.desktop or not user32.SetThreadDesktop(self.desktop):
             raise ctypes.WinError(ctypes.get_last_error())
         self.uia = comtypes.client.CreateObject(UIA.CUIAutomation, interface=UIA.IUIAutomation)
+        # The program must not reach a real instrument: with this variable it has no MIDI ports.
+        with open(exe, "rb") as f:
+            if NO_MIDI.encode() not in f.read():
+                raise SystemExit("%s doesn't know %s, so it could change a real instrument. Build it again." % (exe, NO_MIDI))
+        os.environ[NO_MIDI] = "1"
         start, self.info = StartupInfo(), ProcessInfo()
         start.cb, start.desktop = ctypes.sizeof(start), name
         command = ctypes.create_unicode_buffer(" ".join('"%s"' % a for a in (exe,) + arguments))

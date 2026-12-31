@@ -2,12 +2,27 @@
 
 #include <rtmidi/RtMidi.h>
 
+#include <cstdlib>
+
 namespace vy {
 
 namespace {
+// The automatic tests set EDITOR_NO_MIDI, so that the copies of the program they start and change never reach a real
+// instrument: there are no ports then, and none can be opened.
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)  // getenv
+#endif
+bool midiTurnedOff() { return std::getenv("EDITOR_NO_MIDI") != nullptr; }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+constexpr const char* kTurnedOff = "MIDI is turned off, because the environment variable EDITOR_NO_MIDI is set.";
+
 template <class Port>
 std::vector<std::string> listPorts() {
     std::vector<std::string> names;
+    if (midiTurnedOff()) return names;
     try {
         Port p;
         unsigned n = p.getPortCount();
@@ -39,6 +54,10 @@ std::vector<std::string> MidiIO::outputPorts() { return listPorts<RtMidiOut>(); 
 bool MidiIO::openInput(const std::string& portName, std::string& error) {
     closeInput();
     if (portName.empty()) return true;
+    if (midiTurnedOff()) {
+        error = kTurnedOff;
+        return false;
+    }
     try {
         auto in = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "Voyager Editor In", 1000);
         int idx = findPort(*in, portName);
@@ -65,6 +84,10 @@ bool MidiIO::openInput(const std::string& portName, std::string& error) {
 bool MidiIO::openOutput(const std::string& portName, std::string& error) {
     closeOutput();
     if (portName.empty()) return true;
+    if (midiTurnedOff()) {
+        error = kTurnedOff;
+        return false;
+    }
     try {
         auto out = std::make_unique<RtMidiOut>(RtMidi::UNSPECIFIED, "Voyager Editor Out");
         int idx = findPort(*out, portName);

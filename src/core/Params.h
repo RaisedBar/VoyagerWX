@@ -65,7 +65,7 @@ struct ParamDef {
     uint8_t dumps = InBoth;
     bool hidden = false;      // front-panel state kept in the dump (not shown on the editor pages)
     std::string note;         // extra information for the description / tooltip
-    int sortKey = 0;          // display order within a group
+    int sortKey = 0;          // display order of the groups on a page, and within a group
 
     int width() const { return lo.width + hi.width; }
     bool isKnob() const { return format == Format::Knob || format == Format::Bipolar; }

@@ -86,11 +86,14 @@ public:
             const bool plain = !e.HasAnyModifiers();
             const bool ctrl = e.ControlDown() && !e.AltDown();
             switch (e.GetKeyCode()) {
-                case WXK_PAGEUP: plain ? set(v + step) : e.Skip(); break;
-                case WXK_PAGEDOWN: plain ? set(v - step) : e.Skip(); break;
-                case WXK_HOME: ctrl ? set(lo_) : e.Skip(); break;
-                case WXK_END: ctrl ? set(hi_) : e.Skip(); break;
-                case WXK_DELETE: ctrl ? reset() : e.Skip(); break;
+                case WXK_PAGEUP: plain ? setAndSay(v + step) : e.Skip(); break;
+                case WXK_PAGEDOWN: plain ? setAndSay(v - step) : e.Skip(); break;
+                case WXK_HOME: ctrl ? setAndSay(lo_) : e.Skip(); break;
+                case WXK_END: ctrl ? setAndSay(hi_) : e.Skip(); break;
+                case WXK_DELETE:
+                    if (ctrl) reset(), say();
+                    else e.Skip();
+                    break;
                 // A typed value counts when Enter is pressed or the focus leaves the box, not at
                 // every digit, so that a Live edit does not jump through 1 and 12 on the way to 128.
                 case WXK_RETURN:
@@ -127,6 +130,12 @@ private:
         // Not a change: keep the stored value, which can be finer than the steps shown.
         if (shown == toShown(model_.getValue(def_))) return;
         commit(fromShown(shown));
+    }
+    // Screen readers read the new text after the arrow keys, but not after a change made by the program.
+    void say() { a11y::announce(sp_, wxString::Format("%d", sp_->GetValue())); }
+    void setAndSay(int shown) {
+        set(shown);
+        say();
     }
     void reset() {
         show(toShown(def_.defaultValue));
@@ -175,14 +184,16 @@ ParamPage::ParamPage(wxWindow* parent, const std::string& page, ParamModel& mode
     ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_DEFAULT);
 
     if (const wxString text = help::pageText(page); !text.empty()) help::set(this, U8(page) + " page", text);
-    // Collect parameters per group, preserving first-appearance order of groups.
-    for (const auto& d : vy::ParamTable::instance().all()) {
-        if (d.page != page || d.hidden) continue;
-        if (!byGroup_.count(d.group)) groups_.push_back(d.group);
-        byGroup_[d.group].push_back(&d);
+    // Groups, and the parameters in them, in the order in which the table defines them. The table itself is in the
+    // order of the ids, which would put oscillator 1 after 2 and 3.
+    std::vector<const ParamDef*> defs;
+    for (const auto& d : vy::ParamTable::instance().all())
+        if (d.page == page && !d.hidden) defs.push_back(&d);
+    std::sort(defs.begin(), defs.end(), [](const ParamDef* a, const ParamDef* b) { return a->sortKey < b->sortKey; });
+    for (const ParamDef* d : defs) {
+        if (!byGroup_.count(d->group)) groups_.push_back(d->group);
+        byGroup_[d->group].push_back(d);
     }
-    for (auto& [g, v] : byGroup_)
-        std::stable_sort(v.begin(), v.end(), [](const ParamDef* a, const ParamDef* b) { return a->sortKey < b->sortKey; });
 
     // Controls are created the first time the page is shown, which keeps start-up fast.
     Bind(wxEVT_SHOW, [this](wxShowEvent& e) {
