@@ -64,6 +64,7 @@ public:
 
     // Call periodically: sends coalesced CC changes and the delayed panel dump.
     void flushLive();
+    void setLive(bool on) { live_->SetValue(on); }
     // Say the name of editor page 'index' (0 = first section), then show it and move focus into it.
     bool showPage(int index);
     int pageCount() const;

@@ -256,6 +256,8 @@ messages on the editor's MIDI channel are used.
 - Knobs are shown as the Voyager's display shows them: 0-255, or -128 to +127 for the bipolar
   ones (oscillator 2 / 3 frequency, filter spacing, filter envelope amount). The value stored
   is 16-bit; the number boxes move in 1/256 steps and *All parameters* edits the full value.
+- Live is off when the editor starts, unless "Send changes to the synth live when the editor starts" is checked in MIDI >
+  Settings.
 - With **Live** checked, front-panel controls are sent at once as CCs (14-bit for knobs).
   Settings without a CC, and the name, are sent as a **panel dump** 0.4 s after you stop
   changing them. A panel dump replaces the Voyager's current sound with the editor's, so the

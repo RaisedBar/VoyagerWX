@@ -323,6 +323,8 @@ void MainFrame::loadSettings() {
     settings_.channel = static_cast<int>(cfg->ReadLong("midi/channel", 0));
     settings_.deviceId = std::clamp(static_cast<int>(cfg->ReadLong("midi/device", 0)), 0, 127);
     settings_.logChannel = cfg->ReadBool("midi/logChannel", false);
+    settings_.live = cfg->ReadBool("midi/live", false);
+    editor_->setLive(settings_.live);
     // First run: no saved connection and no ports ever chosen in MIDI Settings.
     firstRun_ = !wxFileName::FileExists(ConnectionStore::filePath()) && settings_.inPort.empty() &&
                 settings_.outPort.empty();
@@ -397,6 +399,7 @@ void MainFrame::saveSettings() {
     cfg->Write("midi/channel", settings_.channel);
     cfg->Write("midi/device", settings_.deviceId);
     cfg->Write("midi/logChannel", settings_.logChannel);
+    cfg->Write("midi/live", settings_.live);
     cfg->Flush();
 }
 
@@ -549,6 +552,7 @@ void MainFrame::showMidiSettings() {
     cancelFirstRunSearch();  // the user is choosing ports
     MidiSettingsDialog dlg(this, settings_);
     if (dlg.ShowModal() != wxID_OK) return;
+    if (dlg.settings().live != settings_.live) editor_->setLive(dlg.settings().live);  // changed here: it applies now too
     settings_ = dlg.settings();
     saveSettings();
     applyMidiSettings(true);
@@ -751,8 +755,10 @@ bool MainFrame::saveChangesHandled() {
     if (what.empty()) return true;
     wxString list = what[0];
     for (size_t i = 1; i < what.size(); ++i) list += (i + 1 == what.size() ? " and " : ", ") + what[i];
-    if (wxMessageBox("Save changes to " + list + "?", "Save changes", wxYES_NO | wxICON_QUESTION, this) != wxYES)
-        return true;
+    const int answer =
+        wxMessageBox("Save changes to " + list + "?", "Save changes", wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
+    if (answer == wxNO) return true;
+    if (answer != wxYES) return false;  // Cancel, or Escape: go back to the program
     if (librarian_->dirty() && !fileSave(false)) return false;
     if (editor_->dirty() && !exportPreset()) return false;
     return true;

@@ -54,7 +54,7 @@ EditorPanel::EditorPanel(wxWindow* parent, AppContext& ctx)
     init->SetToolTip("Start from the Voyager's initialization parameters (Appendix C of the manual)");
     live_ = new wxCheckBox(this, wxID_ANY, "&Live");
     a11y::setName(live_, "Live: send changes to the synth immediately");
-    live_->SetValue(true);
+    live_->SetValue(false);  // set from the settings: see setLive
     live_->SetToolTip("Front-panel controls are sent at once as MIDI CCs. Settings without a CC (Edit Mode "
                       "settings, the name) are sent as a panel dump when you pause.\nThe Voyager needs "
                       "MIDI IN on and RECEIVE PRESETS enabled.");

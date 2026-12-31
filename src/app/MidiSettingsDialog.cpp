@@ -26,6 +26,8 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
     device_->SetSelection(std::clamp(s.deviceId, 0, 127));
     logChannel_ = new wxCheckBox(this, wxID_ANY, "Log channel messages (CC / program change) as well as SysEx");
     logChannel_->SetValue(s.logChannel);
+    live_ = new wxCheckBox(this, wxID_ANY, "Send changes to the synth li&ve when the editor starts");
+    live_->SetValue(s.live);
     a11y::setName(in_, "MIDI input port, from synth");
     a11y::setName(out_, "MIDI output port, to synth");
     a11y::setName(channel_, "MIDI channel");
@@ -46,6 +48,9 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
     logChannel_->MoveAfterInTabOrder(device_);
     grid->AddSpacer(1);
     grid->Add(logChannel_);
+    live_->MoveAfterInTabOrder(logChannel_);
+    grid->AddSpacer(1);
+    grid->Add(live_);
 
     auto* refresh = new wxButton(this, wxID_ANY, "&Rescan ports");
     refresh->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { fillPorts(in_->GetStringSelection(), out_->GetStringSelection()); });
@@ -74,11 +79,16 @@ MidiSettingsDialog::MidiSettingsDialog(wxWindow* parent, const MidiSettings& s)
               "Mode.");
     help::set(device_, "SysEx device ID",
               "Must match the SysEx device ID in the Voyager's Master Mode, which shows it as 1 to 128.");
+    help::set(live_, "Send changes live when the editor starts",
+              "Sets whether the Live check box of the Editor tab is checked when the editor starts. With Live on, each change is sent to "
+              "the synth as you make it. With Live off, changes stay in the editor until you send them. Changing this also "
+              "changes Live now; after that, Live itself can be changed at any time.");
     help::set(logChannel_, "Log channel messages",
               "Also show controllers and program changes in the MIDI log, not just SysEx.");
     help::set(refresh, "Rescan ports", "Lists the MIDI ports again, for example after connecting an interface.");
     help::enableF1(this);
     fillPorts(s.inPort, s.outPort);
+    in_->SetFocus();  // the first setting: CreateStdDialogButtonSizer has focused OK
     CentreOnParent();
 }
 
@@ -112,5 +122,6 @@ MidiSettings MidiSettingsDialog::settings() const {
     s.channel = std::max(0, channel_->GetSelection());
     s.deviceId = std::max(0, device_->GetSelection());
     s.logChannel = logChannel_->GetValue();
+    s.live = live_->GetValue();
     return s;
 }

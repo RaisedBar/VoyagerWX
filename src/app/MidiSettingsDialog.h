@@ -9,6 +9,7 @@ struct MidiSettings {
     int channel = 0;   // 0-15
     int deviceId = 0;  // SysEx device ID 0-127
     bool logChannel = false;
+    bool live = false;  // whether Live is on when the editor starts
 };
 
 class MidiSettingsDialog : public wxDialog {
@@ -24,4 +25,5 @@ private:
     wxChoice* channel_;
     wxChoice* device_;
     wxCheckBox* logChannel_;
+    wxCheckBox* live_;
 };
